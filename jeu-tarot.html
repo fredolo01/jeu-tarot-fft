@@ -1,0 +1,2961 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tarot FFT — Créateur Fredolo</title>
+  <style>
+    :root { --card-scale: 1; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+    html, body { width: 100%; min-height: 100%; background: #071610; color: #f4f8f6; overflow-x: hidden; }
+    body { padding: clamp(4px, 0.7dvh, 10px) clamp(6px, 0.9vw, 14px); }
+
+    .app {
+      width: 100%;
+      max-width: none;
+      min-height: calc(100dvh - clamp(8px, 1.4dvh, 20px));
+      margin: 0 auto;
+      background: #0e241b;
+      border: 2px solid #eab308;
+      border-radius: 10px;
+      padding: clamp(6px, 0.8dvh, 12px) clamp(8px, 1vw, 14px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: clamp(4px, 0.65dvh, 8px);
+    }
+
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.15);
+      padding-bottom: clamp(4px, 0.5dvh, 7px);
+    }
+    .title { font-size: clamp(0.95rem, 1.15vw, 1.15rem); font-weight: bold; color: #ffd966; }
+    .sub { font-size: clamp(0.72rem, 0.82vw, 0.82rem); color: #b7d2c4; margin-top: 1px; }
+    .call-badge {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(250, 204, 21, 0.18);
+      border: 1px solid #facc15;
+      color: #fef08a;
+      font-weight: bold;
+      font-size: clamp(0.74rem, 0.85vw, 0.84rem);
+    }
+    .taker-pill { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: #eab308; color: #111; font-size: 0.66rem; font-weight: 900; }
+    .partner-pill { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: #16a34a; color: #fff; font-size: 0.66rem; font-weight: bold; }
+    .partner-pill.revealed { background: #15803d; outline: 1px solid #86efac; }
+    .poignee-pill { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px; background: rgba(2, 132, 199, 0.35); border: 1px solid #38bdf8; color: #bae6fd; font-size: 0.68rem; font-weight: bold; }
+
+    .row-btns { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .speed-group { display: inline-flex; align-items: center; gap: 3px; background: rgba(0,0,0,0.28); padding: 2px 5px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.14); }
+    .speed-lbl { font-size: 0.7rem; color: #b7d2c4; font-weight: bold; padding: 0 2px; }
+
+    button {
+      padding: clamp(3px, 0.45dvh, 6px) clamp(6px, 0.65vw, 9px);
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.2);
+      font-weight: bold;
+      cursor: pointer;
+      font-size: clamp(0.7rem, 0.78vw, 0.8rem);
+      color: #fff;
+      background: #1a3b2d;
+      white-space: nowrap;
+    }
+    button.sm { padding: 2px 6px; font-size: 0.7rem; }
+    button.gold { background: #eab308; color: #111; border-color: #facc15; }
+    button.green { background: #16a34a; color: #fff; }
+    button.blue { background: #0284c7; color: #fff; }
+    button.red { background: #dc2626; color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .players {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: clamp(5px, 0.65vw, 9px);
+    }
+    .app.players-4 .players {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    @media (max-width: 960px) {
+      .players, .app.players-4 .players {
+        grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      }
+    }
+
+    .pbox { background: #132e23; border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; padding: clamp(5px, 0.6dvh, 8px) clamp(7px, 0.75vw, 10px); min-width: 0; }
+    .pbox.active { border-color: #ffd966; box-shadow: 0 0 8px rgba(255,217,102,0.3); }
+    .pbox.taker-box { border-color: #facc15; box-shadow: 0 0 10px rgba(250,204,21,0.35); }
+    .pbox.partner-box { border-color: #22c55e; box-shadow: 0 0 10px rgba(34,197,94,0.35); }
+    .pname { font-weight: bold; color: #ffd966; font-size: clamp(0.8rem, 0.92vw, 0.92rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prole { font-size: clamp(0.66rem, 0.72vw, 0.74rem); color: #9ec2b0; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prank { font-size: clamp(0.72rem, 0.8vw, 0.82rem); font-weight: bold; color: #86efac; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pmeta { font-size: clamp(0.68rem, 0.76vw, 0.78rem); color: #e2e8f0; margin-top: 2px; }
+    .pbid { font-size: clamp(0.7rem, 0.78vw, 0.8rem); font-weight: bold; color: #fef08a; margin-top: 2px; min-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .table-stage {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(245px, 21vw) minmax(0, 1fr) minmax(220px, 19vw);
+      gap: clamp(6px, 0.8vw, 12px);
+      background: #145338;
+      border: 1px solid rgba(255,217,102,0.35);
+      border-radius: 10px;
+      padding: clamp(6px, 0.7dvh, 9px);
+      align-items: stretch;
+    }
+    @media (max-width: 1100px) { .table-stage { grid-template-columns: 1fr; } }
+
+    .zone { position: relative; background: rgba(0,0,0,0.35); border-radius: 8px; padding: clamp(5px, 0.6dvh, 8px); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .zone-head { display: flex; justify-content: space-between; align-items: center; color: #ffd966; font-weight: bold; font-size: clamp(0.72rem, 0.8vw, 0.82rem); }
+
+    .poignee-showcase {
+      background: rgba(2, 132, 199, 0.22);
+      border: 2px solid #38bdf8;
+      border-radius: 8px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .poignee-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      color: #bae6fd;
+      font-weight: bold;
+      font-size: 0.76rem;
+    }
+
+    .called-corner-box { margin-top: auto; align-self: flex-end; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px; border-radius: 8px; background: rgba(250, 204, 21, 0.14); border: 1px solid #facc15; }
+    .called-corner-lbl { font-size: 0.62rem; font-weight: bold; color: #fef08a; text-transform: uppercase; text-align: center; }
+
+    .flash-call-box { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 8px; background: rgba(250, 204, 21, 0.16); border: 2px solid #facc15; text-align: center; }
+    .flash-call-title { font-size: 0.72rem; font-weight: bold; color: #fef08a; text-transform: uppercase; }
+
+    .compass-board {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: auto auto auto;
+      gap: clamp(4px, 0.55dvh, 8px);
+      align-items: center;
+      justify-items: center;
+      min-height: calc(clamp(295px, 33dvh, 410px) * var(--card-scale));
+      background: radial-gradient(circle at center, #1b6b48 0%, #0f3d29 100%);
+      border: 1px solid rgba(255,217,102,0.3);
+      border-radius: 10px;
+      padding: clamp(5px, 0.6dvh, 8px);
+    }
+    .north-pair { grid-column: 1 / 4; grid-row: 1; display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: clamp(8px, 1.2vw, 18px); width: 100%; }
+
+    .seat-slot { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.22); min-width: calc(clamp(104px, 8.8vw, 134px) * var(--card-scale)); }
+    .seat-slot.winner { background: rgba(234, 179, 8, 0.28); border-color: #facc15; box-shadow: 0 0 14px rgba(250, 204, 21, 0.85); }
+    .seat-label { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.03em; color: #a7f3d0; font-weight: bold; }
+    .seat-player { font-size: clamp(0.7rem, 0.78vw, 0.8rem); font-weight: bold; color: #ffd966; text-align: center; white-space: nowrap; }
+    .seat-slot.winner .seat-player { color: #fef08a; text-shadow: 0 0 8px rgba(250, 204, 21, 0.95); }
+    .seat-empty { width: calc(clamp(72px, 5vw, 94px) * var(--card-scale)); height: calc(clamp(98px, 10.8dvh, 128px) * var(--card-scale)); border-radius: 7px; border: 1px dashed rgba(255,255,255,0.25); display: flex; align-items: center; justify-content: center; font-size: 0.72rem; color: rgba(255,255,255,0.45); }
+
+    .slot-west  { grid-column: 1; grid-row: 2; }
+    .slot-center{ grid-column: 2; grid-row: 2; font-size: clamp(0.68rem, 0.75vw, 0.76rem); color: #fef08a; text-align: center; background: rgba(0,0,0,0.38); padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(255,217,102,0.3); min-width: clamp(115px, 11vw, 150px); }
+    .slot-east  { grid-column: 3; grid-row: 2; }
+    .slot-south { grid-column: 1 / 4; grid-row: 3; }
+
+    .center-score-modal {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 999;
+      width: min(760px, 94vw);
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: #091d14;
+      border: 3px solid #facc15;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85), 0 0 28px rgba(250, 204, 21, 0.45);
+    }
+    .center-score-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 998;
+      background: rgba(0, 0, 0, 0.58);
+    }
+
+    .cards { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .card { width: calc(clamp(70px, 5.6vw, 98px) * var(--card-scale)); height: calc(clamp(96px, 11.8dvh, 136px) * var(--card-scale)); border-radius: 9px; padding: 4px 5px; font-weight: bold; display: flex; flex-direction: column; justify-content: space-between; font-size: calc(clamp(0.7rem, 0.8vw, 0.84rem) * var(--card-scale)); user-select: none; flex-shrink: 0; transition: transform 0.12s ease; }
+    .card.back { background: #1d4ed8; color: #fff; border: 2px solid #93c5fd; align-items: center; justify-content: center; text-align: center; }
+    .card.face { background: #fffbeb; color: #111; border: 2px solid #d6c79c; }
+    .card.red { color: #dc2626; }
+    .card.atout { background: #fef08a; color: #451a03; border: 2px solid #ca8a04; }
+    .card.excuse { background: #e9d5ff; color: #3b0764; border: 2px solid #9333ea; }
+    .card.can-play { cursor: pointer; outline: 2px solid #ffd966; }
+    .card.can-play:hover { transform: translateY(-8px); z-index: 5; }
+    .card.picked { outline: 3px solid #22c55e; transform: translateY(-8px); z-index: 5; }
+
+    .hand-row {
+      display: flex;
+      flex-wrap: nowrap;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      overflow: hidden;
+      padding-top: 8px;
+      padding-bottom: 3px;
+    }
+    .hand-row .card {
+      width: calc(clamp(82px, 6.4vw, 122px) * var(--card-scale));
+      height: calc(clamp(112px, 14.2dvh, 164px) * var(--card-scale));
+      margin-left: clamp(-26px, -1.1vw, -10px);
+      box-shadow: -2px 0 7px rgba(0, 0, 0, 0.42);
+    }
+    .hand-row .card:first-child { margin-left: 0; }
+
+    .zone .card { width: calc(clamp(64px, 4.5vw, 86px) * var(--card-scale)); height: calc(clamp(88px, 10.1dvh, 118px) * var(--card-scale)); font-size: calc(0.72rem * var(--card-scale)); }
+    .compass-board .card { width: calc(clamp(72px, 5vw, 96px) * var(--card-scale)); height: calc(clamp(98px, 11dvh, 130px) * var(--card-scale)); font-size: calc(0.74rem * var(--card-scale)); }
+    .last-grid .card { width: calc(clamp(58px, 4vw, 76px) * var(--card-scale)); height: calc(clamp(78px, 9dvh, 104px) * var(--card-scale)); font-size: calc(0.68rem * var(--card-scale)); }
+
+    .c-corner { display: flex; justify-content: space-between; align-items: center; font-size: calc(clamp(0.66rem, 0.76vw, 0.8rem) * var(--card-scale)); line-height: 1; }
+    .c-corner-bot { transform: rotate(180deg); }
+    .pips-area { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 1px; padding: 1px; overflow: hidden; }
+    .pip-item { font-size: calc(clamp(0.64rem, 0.74vw, 0.8rem) * var(--card-scale)); line-height: 1; }
+    .pips-area.few .pip-item { font-size: calc(clamp(0.82rem, 0.94vw, 1.04rem) * var(--card-scale)); margin: 0; }
+    .pips-area.one .pip-item { font-size: calc(clamp(1.24rem, 1.52vw, 1.68rem) * var(--card-scale)); }
+    .center-box { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.08; }
+    .big-num { font-size: calc(clamp(1.16rem, 1.44vw, 1.58rem) * var(--card-scale)); font-weight: 900; }
+    .mini-lbl { font-size: calc(clamp(0.58rem, 0.66vw, 0.7rem) * var(--card-scale)); text-transform: uppercase; margin-top: 1px; }
+
+    .last-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .mini-play { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12); background: rgba(0,0,0,0.2); }
+    .mini-play.winner { background: rgba(234, 179, 8, 0.28); border-color: #facc15; box-shadow: 0 0 10px rgba(250, 204, 21, 0.75); }
+    .mini-name { font-size: 0.68rem; font-weight: bold; color: #ffd966; }
+    .mini-play.winner .mini-name { color: #fef08a; }
+
+    .panel { background: #132e23; border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; padding: clamp(5px, 0.6dvh, 8px) clamp(7px, 0.8vw, 10px); }
+    .concours-card { background: #0a1f16; border: 2px solid #facc15; border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; box-shadow: 0 0 18px rgba(250, 204, 21, 0.28); }
+    .concours-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; }
+    .concours-title { font-size: 0.96rem; font-weight: bold; color: #fef08a; }
+    .concours-formula { font-size: 0.78rem; color: #d1fae5; background: rgba(0,0,0,0.35); padding: 7px 9px; border-radius: 6px; border: 1px solid rgba(250,204,21,0.28); margin-bottom: 6px; line-height: 1.4; }
+    .score-pos { color: #4ade80; font-weight: bold; }
+    .score-neg { color: #f87171; font-weight: bold; }
+    .score-zero { color: #e2e8f0; font-weight: bold; }
+    .log-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
+    .log { background: #071610; border-radius: 6px; padding: 5px 8px; max-height: clamp(54px, 7dvh, 90px); overflow-y: auto; font-size: clamp(0.7rem, 0.76vw, 0.78rem); }
+    .log div { margin-bottom: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: clamp(0.7rem, 0.78vw, 0.8rem); }
+    th, td { border: 1px solid rgba(255,255,255,0.2); padding: clamp(2px, 0.35dvh, 5px) 7px; text-align: left; }
+    th { background: rgba(234,179,8,0.2); color: #ffd966; }
+    .podium { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 8px; }
+    .pod-card { background: #0b1d15; border: 1px solid #eab308; border-radius: 8px; padding: 10px; }
+    .pod-card.champ { border-color: #4ade80; box-shadow: 0 0 14px rgba(74, 222, 128, 0.35); background: #0e291b; }
+    .reward-box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(234, 179, 8, 0.14); border: 1px solid #facc15; color: #fef08a; font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <div id="center-score-backdrop" class="center-score-backdrop" style="display:none;"></div>
+  <div id="center-score-modal" class="center-score-modal" style="display:none;"></div>
+
+  <div id="app-root" class="app">
+    <div class="bar">
+      <div>
+        <div class="title">♠ Tarot FFT — Créateur et Administrateur : Fredolo</div>
+        <div id="status-line" class="sub">Prêt</div>
+        <div id="save-line" class="sub" style="color:#86efac;">💾 Sauvegarde auto FFT active</div>
+        <div id="called-card-banner" class="call-badge" style="display:none;"></div>
+      </div>
+      <div class="row-btns">
+        <button type="button" id="btn-auto-fft" class="blue">🤖 Auto FFT : OFF</button>
+        <button type="button" id="btn-voice" class="green">🗣️ Voix ON</button>
+        <div class="speed-group" title="Taille des cartes">
+          <span class="speed-lbl">Cartes :</span>
+          <button type="button" id="btn-card-smaller">🔍-</button>
+          <span id="card-scale-lbl" class="speed-lbl">100%</span>
+          <button type="button" id="btn-card-larger">🔍+</button>
+          <button type="button" id="btn-card-reset" class="gold">100 %</button>
+        </div>
+        <div class="speed-group" title="Vitesse des bots">
+          <span class="speed-lbl">Vitesse :</span>
+          <button type="button" id="btn-speed-slow">🐢 Lent</button>
+          <button type="button" id="btn-speed-normal" class="gold">▶ Normal</button>
+          <button type="button" id="btn-speed-fast">⚡ Rapide</button>
+        </div>
+        <button type="button" id="btn-4p">4 Joueurs</button>
+        <button type="button" id="btn-5p" class="gold">5 Joueurs</button>
+        <button type="button" id="btn-next-deal" class="green">⏭️ Donne suivante</button>
+        <button type="button" id="btn-normal" class="blue">♠ Partie Normale</button>
+        <button type="button" id="btn-tournoi" class="gold">🏆 Donne Tournoi</button>
+        <button type="button" id="btn-new-tournoi">Nouveau Tournoi (3×8)</button>
+        <button type="button" id="btn-export-json" class="blue">📤 Exporter JSON</button>
+        <button type="button" id="btn-import-json" class="green">📥 Importer JSON</button>
+        <input type="file" id="import-json-input" accept="application/json,.json" style="display:none;" />
+        <button type="button" id="btn-reset" class="red">Reset 0/1000</button>
+        <button type="button" id="btn-close-tab" class="red">❌ Fermer l'onglet</button>
+      </div>
+    </div>
+
+    <div class="row-btns">
+      <button type="button" id="tab-table" class="gold">Table de Jeu</button>
+      <button type="button" id="tab-classement">Classement & Podium Tournoi</button>
+    </div>
+
+    <div id="section-table" style="display:flex;flex-direction:column;gap:clamp(4px, 0.55dvh, 7px);">
+      <div id="players-grid" class="players"></div>
+
+      <div class="table-stage">
+        <div class="zone">
+          <div class="zone-head">
+            <span id="chien-title">CHIEN</span>
+            <button type="button" id="btn-close-chien" class="red" style="display:none;padding:2px 6px;font-size:0.7rem;">Fermer Chien</button>
+          </div>
+          <div id="poignee-showcase" class="poignee-showcase" style="display:none;"></div>
+          <div id="flash-call-container" style="display:none;"></div>
+          <div id="chien-cards" class="cards"></div>
+          <div id="chien-info" class="sub"></div>
+          <div id="called-corner-container" class="called-corner-box" style="display:none;"></div>
+        </div>
+
+        <div class="zone">
+          <div class="zone-head">
+            <span>TAPIS NORD / EST / SUD / OUEST</span>
+            <span id="trick-count">0/18</span>
+          </div>
+          <div id="compass-board" class="compass-board"></div>
+        </div>
+
+        <div class="zone">
+          <div class="zone-head">
+            <span id="last-title">DERNIER PLI</span>
+          </div>
+          <div id="last-cards" class="last-grid"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="action-title" style="font-weight:bold;margin-bottom:4px;color:#ffd966;font-size:0.84rem;">Enchères</div>
+        <div id="action-buttons" class="row-btns"></div>
+      </div>
+
+      <div class="panel">
+        <div style="font-weight:bold;margin-bottom:3px;color:#ffd966;font-size:0.84rem;">MAIN DE FREDOLO (CRÉATEUR ET ADMINISTRATEUR)</div>
+        <div id="hand-cards" class="hand-row"></div>
+      </div>
+
+      <div class="panel">
+        <div id="concours-sheet-box"></div>
+        <div id="table-scores-title" style="font-weight:bold;color:#ffd966;margin-bottom:3px;font-size:0.84rem;">📊 Tableau des Scores & Cumul FFT</div>
+        <div id="table-scores-box"></div>
+      </div>
+
+      <div class="panel">
+        <div id="fredolo-rank" style="font-weight:bold;color:#ffd966;margin-bottom:2px;font-size:0.82rem;"></div>
+        <div id="result-box" class="sub" style="color:#fef08a;margin-bottom:4px;"></div>
+        <div class="log-head">
+          <div style="font-weight:bold;color:#86efac;font-size:0.78rem;">📜 Historique de la partie</div>
+          <div class="row-btns">
+            <button type="button" id="btn-copy-log" class="blue sm">📋 Copier l'historique</button>
+            <button type="button" id="btn-clear-log" class="red sm">🗑️ Vider l'historique</button>
+          </div>
+        </div>
+        <div id="log-feedback" class="sub" style="color:#86efac;min-height:13px;margin-bottom:2px;"></div>
+        <div id="log-box" class="log"></div>
+      </div>
+    </div>
+
+    <div id="section-classement" style="display:none;flex-direction:column;gap:12px;">
+      <div class="panel">
+        <div style="font-weight:bold;color:#ffd966;font-size:1rem;">🏆 Tournoi FFT — 3 Manches × 8 Parties (24 parties)</div>
+        <div id="tournoi-progress" class="sub" style="margin-top:4px;"></div>
+        <div id="tournoi-reward-banner" class="reward-box" style="display:none;"></div>
+        <div id="podium-box" class="podium"></div>
+        <div id="standings-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "tarot_fft_fredolo_save_v2";
+    const ALL_NAMES = ["Fredolo", "Didier", "Patrice", "Thierry", "Jonathan"];
+    const MAX_LEVEL = 1000;
+    const RANKS_0_1000 = [
+      { min: 0, max: 99, title: "Novice de la Table" },
+      { min: 100, max: 249, title: "Joueur Confirmé" },
+      { min: 250, max: 449, title: "Maître des Cartes" },
+      { min: 450, max: 699, title: "Baron des Atouts" },
+      { min: 700, max: 899, title: "Duc du Tarot" },
+      { min: 900, max: 1000, title: "Empereur Suprême du Monde (XXI)" }
+    ];
+    const CONTRACTS = [
+      { name: "Prise", mult: 1, showChien: true },
+      { name: "Garde", mult: 2, showChien: true },
+      { name: "Garde sans", mult: 4, showChien: false },
+      { name: "Garde contre", mult: 6, showChien: false }
+    ];
+    const SUITS = [
+      { key: "pique", sym: "♠", labelFr: "Pique", red: false },
+      { key: "coeur", sym: "♥", labelFr: "Cœur", red: true },
+      { key: "carreau", sym: "♦", labelFr: "Carreau", red: true },
+      { key: "trefle", sym: "♣", labelFr: "Trèfle", red: false }
+    ];
+    const COURT_LABELS = { 11: "V", 12: "C", 13: "D", 14: "R" };
+    const COURT_POINTS = { 11: 1.5, 12: 2.5, 13: 3.5, 14: 4.5 };
+
+    const SPEED_PRESETS = {
+      slow: { label: "Lent", bidMs: 2600, playMs: 1800, trickMs: 3200, flashMs: 2400 },
+      normal: { label: "Normal", bidMs: 1600, playMs: 1150, trickMs: 2200, flashMs: 1800 },
+      fast: { label: "Rapide", bidMs: 800, playMs: 600, trickMs: 1300, flashMs: 1100 }
+    };
+
+    const MIN_CARD_SCALE = 0.8;
+    const MAX_CARD_SCALE = 1.45;
+    const CARD_SCALE_STEP = 0.1;
+
+    let autoPlayFft = false;
+    let voiceEnabled = true;
+    let botSpeed = "normal";
+    let cardScale = 1;
+    let playerCount = 5;
+    let mode = "tournoi";
+    let activeTab = "table";
+    let dealToken = 0;
+    let audioCtx = null;
+    let lastSaveStamp = "";
+
+    let xpByName = { Fredolo: 0, Didier: 0, Patrice: 0, Thierry: 0, Jonathan: 0 };
+    let normalGames = 0;
+    let normalScores = { Fredolo: 0, Didier: 0, Patrice: 0, Thierry: 0, Jonathan: 0 };
+    let tournoi = {
+      manche: 1,
+      partie: 1,
+      done: 0,
+      finished: false,
+      champion: "",
+      rewardText: "",
+      scores: {
+        Fredolo: [0, 0, 0],
+        Didier: [0, 0, 0],
+        Patrice: [0, 0, 0],
+        Thierry: [0, 0, 0],
+        Jonathan: [0, 0, 0]
+      }
+    };
+
+    let state = {
+      phase: "bidding",
+      dealer: 0,
+      turn: 0,
+      players: [],
+      bidsCount: 0,
+      highest: null,
+      calledCard: null,
+      showCalledFlash: false,
+      partnerIdx: -1,
+      partnerRevealed: false,
+      poignee: null,
+      poigneeOpen: false,
+      humanPoigneeDeclined: false,
+      chelem: false,
+      trickWinners: [],
+      chien: [],
+      chienAll: [],
+      showChienNow: false,
+      flashTimer: null,
+      trickTimer: null,
+      botTimer: null,
+      resolvingTrick: false,
+      ecart: [],
+      pickedEcart: [],
+      trick: [],
+      trickNumber: 0,
+      lastTrick: [],
+      lastWinner: "",
+      lastWinnerIdx: -1,
+      petitEndWinner: null,
+      lastDeltas: {},
+      lastScoreSheet: null,
+      scoreSheetOpen: false,
+      seenTrumps: new Set(),
+      seenCards: new Set(),
+      takerVoidSuits: new Set(),
+      defenseVoidSuits: new Set(),
+      logs: [],
+      logFeedback: "",
+      summary: "Aucune partie terminée pour l'instant."
+    };
+
+    function applyCardScaleCss() {
+      const clamped = Math.min(MAX_CARD_SCALE, Math.max(MIN_CARD_SCALE, Number(cardScale) || 1));
+      cardScale = Math.round(clamped * 100) / 100;
+      document.documentElement.style.setProperty("--card-scale", String(cardScale));
+      const lbl = document.getElementById("card-scale-lbl");
+      if (lbl) lbl.textContent = Math.round(cardScale * 100) + "%";
+      const btnDec = document.getElementById("btn-card-smaller");
+      const btnInc = document.getElementById("btn-card-larger");
+      const btnResetScale = document.getElementById("btn-card-reset");
+      if (btnDec) btnDec.disabled = cardScale <= MIN_CARD_SCALE + 0.001;
+      if (btnInc) btnInc.disabled = cardScale >= MAX_CARD_SCALE - 0.001;
+      if (btnResetScale) {
+        const is100 = Math.abs(cardScale - 1) < 0.001;
+        btnResetScale.className = is100 ? "gold" : "blue";
+        btnResetScale.disabled = is100;
+      }
+    }
+
+    function changeCardScale(delta) {
+      cardScale = Math.min(MAX_CARD_SCALE, Math.max(MIN_CARD_SCALE, Math.round((cardScale + delta) * 100) / 100));
+      applyCardScaleCss();
+      fitHandRowToViewport();
+      persistAllData("Taille cartes");
+    }
+
+    function resetCardScaleTo100() {
+      cardScale = 1;
+      applyCardScaleCss();
+      fitHandRowToViewport();
+      persistAllData("Cartes 100%");
+    }
+
+    function buildSavePayload(reason = "Sauvegarde auto") {
+      const now = new Date();
+      return {
+        version: 2,
+        savedAt: now.toISOString(),
+        reason,
+        settings: { autoPlayFft, voiceEnabled, botSpeed, cardScale, playerCount, mode, activeTab },
+        xpByName,
+        normalGames,
+        normalScores,
+        tournoi,
+        lastScoreSheet: state.lastScoreSheet,
+        summary: state.summary,
+        lastDeltas: state.lastDeltas,
+        logs: state.logs
+      };
+    }
+
+    function applySaveDataObject(data, reason = "Données restaurées") {
+      if (!data || typeof data !== "object") return false;
+
+      if (data.settings) {
+        if (typeof data.settings.autoPlayFft === "boolean") autoPlayFft = data.settings.autoPlayFft;
+        if (typeof data.settings.voiceEnabled === "boolean") voiceEnabled = data.settings.voiceEnabled;
+        if (SPEED_PRESETS[data.settings.botSpeed]) botSpeed = data.settings.botSpeed;
+        if (typeof data.settings.cardScale === "number") cardScale = data.settings.cardScale;
+        if (data.settings.playerCount === 4 || data.settings.playerCount === 5) playerCount = data.settings.playerCount;
+        if (data.settings.mode === "normal" || data.settings.mode === "tournoi") mode = data.settings.mode;
+        if (data.settings.activeTab === "table" || data.settings.activeTab === "classement") activeTab = data.settings.activeTab;
+      }
+      if (data.xpByName && typeof data.xpByName === "object") {
+        ALL_NAMES.forEach((n) => {
+          if (typeof data.xpByName[n] === "number") xpByName[n] = data.xpByName[n];
+        });
+      }
+      if (typeof data.normalGames === "number") normalGames = data.normalGames;
+      if (data.normalScores && typeof data.normalScores === "object") {
+        ALL_NAMES.forEach((n) => {
+          if (typeof data.normalScores[n] === "number") normalScores[n] = data.normalScores[n];
+        });
+      }
+      if (data.tournoi && typeof data.tournoi === "object") {
+        tournoi.manche = data.tournoi.manche || 1;
+        tournoi.partie = data.tournoi.partie || 1;
+        tournoi.done = data.tournoi.done || 0;
+        tournoi.finished = Boolean(data.tournoi.finished);
+        tournoi.champion = data.tournoi.champion || "";
+        tournoi.rewardText = data.tournoi.rewardText || "";
+        if (data.tournoi.scores) {
+          ALL_NAMES.forEach((n) => {
+            if (Array.isArray(data.tournoi.scores[n]) && data.tournoi.scores[n].length === 3) {
+              tournoi.scores[n] = data.tournoi.scores[n].map((v) => Number(v) || 0);
+            }
+          });
+        }
+      }
+      if (data.lastScoreSheet) state.lastScoreSheet = data.lastScoreSheet;
+      if (typeof data.summary === "string" && data.summary) state.summary = data.summary;
+      if (data.lastDeltas && typeof data.lastDeltas === "object") state.lastDeltas = data.lastDeltas;
+      if (Array.isArray(data.logs)) state.logs = data.logs.slice(0, 120);
+
+      applyCardScaleCss();
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const ss = String(now.getSeconds()).padStart(2, "0");
+      lastSaveStamp = reason + " à " + hh + ":" + mm + ":" + ss;
+      return true;
+    }
+
+    function persistAllData(reason = "Sauvegarde auto") {
+      try {
+        const payload = buildSavePayload(reason);
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        const ss = String(now.getSeconds()).padStart(2, "0");
+        lastSaveStamp = reason + " à " + hh + ":" + mm + ":" + ss;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        const saveEl = document.getElementById("save-line");
+        if (saveEl) saveEl.textContent = "💾 Sauvegardé (" + lastSaveStamp + ")";
+      } catch (e) {}
+    }
+
+    function loadSavedData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("tarot_fft_fredolo_save_v1");
+        if (!raw) {
+          applyCardScaleCss();
+          return;
+        }
+        const data = JSON.parse(raw);
+        applySaveDataObject(data, "Données restaurées");
+      } catch (e) {
+        applyCardScaleCss();
+      }
+    }
+
+    function exportSaveToJson() {
+      try {
+        persistAllData("Export JSON");
+        const payload = buildSavePayload("Export JSON");
+        const jsonStr = JSON.stringify(payload, null, 2);
+        const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "tarot_fft_fredolo_sauvegarde_" + dateStr + ".json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        logMsg("📤 Sauvegarde JSON exportée.");
+        renderAll();
+      } catch (e) {
+        alert("Erreur lors de l'export JSON : " + (e && e.message ? e.message : e));
+      }
+    }
+
+    function importSaveFromJsonFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(String(ev.target && ev.target.result ? ev.target.result : ""));
+          const hasValidScores =
+            (parsed && parsed.tournoi && typeof parsed.tournoi === "object") ||
+            (parsed && parsed.normalScores && typeof parsed.normalScores === "object") ||
+            (parsed && parsed.xpByName && typeof parsed.xpByName === "object");
+          if (!hasValidScores) {
+            alert("Fichier JSON non reconnu : aucune donnée de tournoi ou de score FFT trouvée.");
+            return;
+          }
+          applySaveDataObject(parsed, "Import JSON");
+          persistAllData("Import JSON");
+          logMsg("📥 Sauvegarde JSON importée (" + file.name + ").");
+          startNewDeal(false);
+        } catch (err) {
+          alert("Impossible de lire le fichier JSON : vérifiez qu'il est bien formé.");
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    function closeTabManually() {
+      persistAllData("Fermeture onglet");
+      try {
+        window.open("", "_self");
+        window.close();
+      } catch (e) {}
+      setTimeout(() => {
+        if (!window.closed) {
+          alert("Si le navigateur bloque la fermeture automatique de l'onglet, utilisez Ctrl+W (ou Cmd+W) ou la croix de l'onglet. Toutes vos parties, tournois et scores sont sauvegardés.");
+        }
+      }, 150);
+    }
+
+    function closeScoreSheetManually() {
+      state.scoreSheetOpen = false;
+      renderAll();
+    }
+
+    function closePoigneeManually() {
+      state.poigneeOpen = false;
+      renderAll();
+    }
+
+    function copyHistoryToClipboard() {
+      const text = state.logs.slice().reverse().map((l) => "• " + l).join("\n");
+      if (!text) {
+        state.logFeedback = "Historique vide : rien à copier.";
+        renderAll();
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          state.logFeedback = "✓ Historique copié dans le presse-papiers (" + state.logs.length + " ligne(s)).";
+          renderAll();
+        }).catch(() => {
+          fallbackCopyText(text);
+        });
+      } else {
+        fallbackCopyText(text);
+      }
+    }
+
+    function fallbackCopyText(text) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        state.logFeedback = "✓ Historique copié dans le presse-papiers (" + state.logs.length + " ligne(s)).";
+      } catch (e) {
+        state.logFeedback = "Impossible de copier automatiquement l'historique.";
+      }
+      renderAll();
+    }
+
+    function clearHistoryOnly() {
+      state.logs = [];
+      state.logFeedback = "🗑️ Historique vidé (scores et sauvegarde conservés).";
+      persistAllData("Historique vidé");
+      renderAll();
+    }
+
+    function getAudioCtx() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function playTone(ctx, freq, startOffset, duration, type = "sine", peakGain = 0.14) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset);
+      gain.gain.exponentialRampToValueAtTime(peakGain, ctx.currentTime + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + startOffset);
+      osc.stop(ctx.currentTime + startOffset + duration + 0.02);
+    }
+
+    function playCardSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        playTone(ctx, 520, 0, 0.08, "triangle", 0.12);
+        playTone(ctx, 780, 0.035, 0.09, "sine", 0.09);
+      } catch (e) {}
+    }
+
+    function playDealWinSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        playTone(ctx, 523.25, 0, 0.16, "triangle", 0.15);
+        playTone(ctx, 659.25, 0.11, 0.16, "triangle", 0.15);
+        playTone(ctx, 783.99, 0.22, 0.18, "triangle", 0.16);
+        playTone(ctx, 1046.5, 0.34, 0.36, "sine", 0.18);
+      } catch (e) {}
+    }
+
+    function playDealLossSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        playTone(ctx, 392.0, 0, 0.18, "sawtooth", 0.09);
+        playTone(ctx, 349.23, 0.16, 0.18, "sawtooth", 0.09);
+        playTone(ctx, 293.66, 0.32, 0.32, "triangle", 0.12);
+      } catch (e) {}
+    }
+
+    function playTournamentWinSound() {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        const fanfare = [
+          { f: 523.25, t: 0.00, d: 0.14 },
+          { f: 659.25, t: 0.12, d: 0.14 },
+          { f: 783.99, t: 0.24, d: 0.14 },
+          { f: 1046.5, t: 0.38, d: 0.22 },
+          { f: 783.99, t: 0.62, d: 0.14 },
+          { f: 1046.5, t: 0.76, d: 0.45 }
+        ];
+        fanfare.forEach((n) => playTone(ctx, n.f, n.t, n.d, "triangle", 0.18));
+      } catch (e) {}
+    }
+
+    function getSpeedCfg() {
+      return SPEED_PRESETS[botSpeed] || SPEED_PRESETS.normal;
+    }
+
+    function isControlledByBot(p) {
+      if (!p) return false;
+      return !p.human || autoPlayFft;
+    }
+
+    function setBotSpeed(nextSpeed) {
+      if (!SPEED_PRESETS[nextSpeed]) return;
+      botSpeed = nextSpeed;
+      const myToken = dealToken;
+      if (state.botTimer) {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+      }
+      persistAllData("Vitesse");
+      renderAll();
+      if (!state.resolvingTrick && !state.showCalledFlash) {
+        scheduleBotStep(myToken);
+      }
+    }
+
+    function toggleAutoFft() {
+      autoPlayFft = !autoPlayFft;
+      const myToken = dealToken;
+      if (state.botTimer) {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+      }
+      logMsg(autoPlayFft ? "🤖 Mode Auto FFT activé pour Fredolo." : "🖐️ Mode manuel repris par Fredolo.");
+      persistAllData("Mode Auto");
+      renderAll();
+      if (!state.resolvingTrick && !state.showCalledFlash) {
+        scheduleBotStep(myToken);
+      }
+    }
+
+    function getLevelForName(name) {
+      return Math.min(MAX_LEVEL, Math.floor(Math.max(0, xpByName[name] || 0) / 10));
+    }
+
+    function getRankTitle(lvl) {
+      const found = RANKS_0_1000.find((r) => lvl >= r.min && lvl <= r.max);
+      return found ? found.title : "Novice de la Table";
+    }
+
+    function getTournoiTotal(name) {
+      const arr = tournoi.scores[name] || [0, 0, 0];
+      return (arr[0] || 0) + (arr[1] || 0) + (arr[2] || 0);
+    }
+
+    function getCumulScore(name) {
+      return mode === "normal" ? (normalScores[name] || 0) : getTournoiTotal(name);
+    }
+
+    function fmtSigned(val) {
+      const n = Number(val) || 0;
+      if (n > 0) return "+" + n;
+      return String(n);
+    }
+
+    function scoreClass(val) {
+      const n = Number(val) || 0;
+      if (n > 0) return "score-pos";
+      if (n < 0) return "score-neg";
+      return "score-zero";
+    }
+
+    function speakContract(text) {
+      if (!voiceEnabled || !text) return;
+      try {
+        if ("speechSynthesis" in window) {
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = "fr-FR";
+          utter.rate = 0.96;
+          window.speechSynthesis.speak(utter);
+        }
+      } catch (e) {}
+    }
+
+    function logMsg(msg) {
+      state.logs.unshift(msg);
+      if (state.logs.length > 120) state.logs.pop();
+    }
+
+    function clearTimers() {
+      dealToken++;
+      if (state.flashTimer) {
+        clearTimeout(state.flashTimer);
+        state.flashTimer = null;
+      }
+      if (state.trickTimer) {
+        clearTimeout(state.trickTimer);
+        state.trickTimer = null;
+      }
+      if (state.botTimer) {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+      }
+      state.resolvingTrick = false;
+      state.showCalledFlash = false;
+    }
+
+    function createDeck() {
+      const cards = [];
+      for (const s of SUITS) {
+        for (let r = 1; r <= 14; r++) {
+          const lbl = r <= 10 ? String(r) : COURT_LABELS[r];
+          const pts = r <= 10 ? 0.5 : COURT_POINTS[r];
+          cards.push({ id: s.key + "_" + r, kind: "suit", suit: s.key, sym: s.sym, labelFr: s.labelFr, red: s.red, rank: r, lbl, pts, bout: false });
+        }
+      }
+      for (let a = 1; a <= 21; a++) {
+        const bout = a === 1 || a === 21;
+        cards.push({ id: "atout_" + a, kind: "atout", val: a, lbl: String(a), pts: bout ? 4.5 : 0.5, bout });
+      }
+      cards.push({ id: "excuse", kind: "excuse", lbl: "★", pts: 4.5, bout: true });
+      return cards;
+    }
+
+    function shuffle(arr) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function sortHand(cards) {
+      const order = { pique: 0, coeur: 1, carreau: 2, trefle: 3 };
+      return cards.slice().sort((a, b) => {
+        if (a.kind === "excuse") return 1;
+        if (b.kind === "excuse") return -1;
+        if (a.kind === "atout" && b.kind === "atout") return a.val - b.val;
+        if (a.kind === "atout") return 1;
+        if (b.kind === "atout") return -1;
+        if (a.suit !== b.suit) return order[a.suit] - order[b.suit];
+        return a.rank - b.rank;
+      });
+    }
+
+    function getPoigneeThresholds() {
+      if (playerCount === 5) {
+        return { simple: 8, double: 10, triple: 13 };
+      }
+      return { simple: 10, double: 13, triple: 15 };
+    }
+
+    function getAvailablePoignees(hand) {
+      const trumps = hand.filter((c) => c.kind === "atout").sort((a, b) => a.val - b.val);
+      const excuse = hand.find((c) => c.kind === "excuse");
+      const canUseExcuseAsTrump = Boolean(excuse) && trumps.length === 0;
+      const effectiveTrumpCount = trumps.length + (canUseExcuseAsTrump ? 1 : 0);
+
+      const th = getPoigneeThresholds();
+      const list = [];
+
+      function buildShownCards(requiredCount) {
+        const shown = trumps.slice(0, Math.min(trumps.length, requiredCount));
+        if (shown.length < requiredCount && excuse) {
+          shown.push(excuse);
+        }
+        return shown;
+      }
+
+      if (effectiveTrumpCount >= th.triple) {
+        const shownCards = buildShownCards(th.triple);
+        list.push({
+          typeName: "Triple Poignée",
+          trumpCount: th.triple,
+          bonus: 40,
+          cards: shownCards,
+          hasExcuse: shownCards.some((c) => c.kind === "excuse")
+        });
+      }
+      if (effectiveTrumpCount >= th.double) {
+        const shownCards = buildShownCards(th.double);
+        list.push({
+          typeName: "Double Poignée",
+          trumpCount: th.double,
+          bonus: 30,
+          cards: shownCards,
+          hasExcuse: shownCards.some((c) => c.kind === "excuse")
+        });
+      }
+      if (effectiveTrumpCount >= th.simple) {
+        const shownCards = buildShownCards(th.simple);
+        list.push({
+          typeName: "Poignée Simple",
+          trumpCount: th.simple,
+          bonus: 20,
+          cards: shownCards,
+          hasExcuse: shownCards.some((c) => c.kind === "excuse")
+        });
+      }
+      return list;
+    }
+
+    function hasAllFourKings(hand) {
+      const kings = hand.filter((c) => c.kind === "suit" && c.rank === 14);
+      const suits = new Set(kings.map((c) => c.suit));
+      return suits.size === 4;
+    }
+
+    function formatCalledCard(cc) {
+      if (!cc) return "";
+      const shortLbl = cc.rank === 14 ? "R" : "D";
+      return cc.title + " de " + cc.labelFr + " (" + shortLbl + cc.sym + ")";
+    }
+
+    function buildCalledCardObj(rank, suitKey) {
+      const s = SUITS.find((item) => item.key === suitKey) || SUITS[0];
+      return {
+        rank,
+        title: rank === 14 ? "Roi" : "Dame",
+        suit: s.key,
+        sym: s.sym,
+        labelFr: s.labelFr
+      };
+    }
+
+    function playerHoldsCalledCard(player) {
+      if (!player || !state.calledCard) return false;
+      return player.hand.some(
+        (c) => c.kind === "suit" && c.suit === state.calledCard.suit && c.rank === state.calledCard.rank
+      );
+    }
+
+    function detectPartnerFromCalledCard() {
+      state.partnerIdx = -1;
+      state.partnerRevealed = false;
+      if (playerCount !== 5 || !state.highest || !state.calledCard) return;
+      const takerIdx = state.highest.idx;
+      const holder = state.players.find((p) =>
+        p.idx !== takerIdx &&
+        p.hand.some((c) => c.kind === "suit" && c.suit === state.calledCard.suit && c.rank === state.calledCard.rank)
+      );
+      if (holder) {
+        state.partnerIdx = holder.idx;
+      }
+    }
+
+    function hasActivePartner() {
+      if (playerCount !== 5 || !state.highest || !state.calledCard) return false;
+      return state.partnerIdx >= 0 && state.partnerIdx !== state.highest.idx;
+    }
+
+    function isPartnerDisplayed() {
+      return playerCount === 5 && hasActivePartner() && state.partnerRevealed;
+    }
+
+    function shouldShowCalledCardCorner() {
+      return playerCount === 5 && Boolean(state.calledCard) && !state.partnerRevealed;
+    }
+
+    function botChooseCalledCard(taker) {
+      const callRank = hasAllFourKings(taker.hand) ? 13 : 14;
+      const bySuit = { pique: [], coeur: [], carreau: [], trefle: [] };
+      taker.hand.forEach((c) => {
+        if (c.kind === "suit") bySuit[c.suit].push(c);
+      });
+      const candidates = SUITS.map((s) => {
+        const arr = bySuit[s.key];
+        const alreadyHas = arr.some((c) => c.rank === callRank);
+        const len = arr.length;
+        const score = (alreadyHas ? -80 : 35) + len * 7;
+        return { suitKey: s.key, score };
+      }).sort((a, b) => b.score - a.score);
+      return buildCalledCardObj(callRank, candidates[0].suitKey);
+    }
+
+    function startNewDeal(withVoice = true) {
+      clearTimers();
+      const myToken = dealToken;
+      if (mode === "tournoi" && tournoi.finished) {
+        state.summary = "Tournoi terminé (24/24 parties). Cliquez sur Nouveau Tournoi (3×8) ou Partie Normale.";
+        activeTab = "classement";
+        persistAllData("Tournoi terminé");
+        renderAll();
+        return;
+      }
+
+      const d = shuffle(createDeck());
+      const chienSize = playerCount === 5 ? 3 : 6;
+      const chien = d.splice(0, chienSize);
+      const hands = Array.from({ length: playerCount }, () => []);
+      let idx = 0;
+      while (d.length > 0) {
+        hands[idx % playerCount].push(d.shift());
+        idx++;
+      }
+
+      const names = ALL_NAMES.slice(0, playerCount);
+      state.dealer = (state.dealer + 1) % playerCount;
+      state.phase = "bidding";
+      state.turn = (state.dealer + 1) % playerCount;
+      state.bidsCount = 0;
+      state.highest = null;
+      state.calledCard = null;
+      state.showCalledFlash = false;
+      state.partnerIdx = -1;
+      state.partnerRevealed = false;
+      state.poignee = null;
+      state.poigneeOpen = false;
+      state.humanPoigneeDeclined = false;
+      state.chelem = false;
+      state.trickWinners = [];
+      state.chien = chien;
+      state.chienAll = chien.slice();
+      state.showChienNow = false;
+      state.resolvingTrick = false;
+      state.scoreSheetOpen = false;
+      state.ecart = [];
+      state.pickedEcart = [];
+      state.trick = [];
+      state.trickNumber = 0;
+      state.lastTrick = [];
+      state.lastWinner = "";
+      state.lastWinnerIdx = -1;
+      state.petitEndWinner = null;
+      state.lastDeltas = {};
+      state.seenTrumps = new Set();
+      state.seenCards = new Set();
+      state.takerVoidSuits = new Set();
+      state.defenseVoidSuits = new Set();
+      state.logFeedback = "";
+      state.players = names.map((name, i) => ({
+        idx: i,
+        name,
+        role: i === 0 ? "Créateur et Administrateur" : "Bot FFT",
+        human: i === 0,
+        hand: sortHand(hands[i]),
+        won: [],
+        passed: false,
+        bidText: ""
+      }));
+
+      logMsg("Nouvelle donne à " + playerCount + " joueurs : " + names.join(", ") + ".");
+      if (withVoice && !autoPlayFft) speakContract("Nouvelle donne. À vous d'enchérir, Fredolo.");
+      persistAllData("Nouvelle donne");
+      renderAll();
+      scheduleBotStep(myToken);
+    }
+
+    function evaluateHandFft(hand) {
+      const trumps = hand.filter((c) => c.kind === "atout");
+      const bouts = hand.filter((c) => c.bout);
+      const hasPetit = trumps.some((c) => c.val === 1);
+      const has21 = trumps.some((c) => c.val === 21);
+      const hasExcuse = hand.some((c) => c.kind === "excuse");
+      const highTrumps = trumps.filter((c) => c.val >= 15).length;
+      const midTrumps = trumps.filter((c) => c.val >= 9 && c.val <= 14).length;
+
+      const bySuit = { pique: [], coeur: [], carreau: [], trefle: [] };
+      hand.forEach((c) => { if (c.kind === "suit") bySuit[c.suit].push(c); });
+
+      let suitPts = 0;
+      let coupePts = 0;
+      let shortSuits = 0;
+      let longSuits = 0;
+
+      Object.keys(bySuit).forEach((k) => {
+        const arr = bySuit[k];
+        if (arr.length === 0) {
+          coupePts += Math.min(4.5, trumps.length * 0.75);
+          shortSuits++;
+        } else if (arr.length === 1) {
+          coupePts += Math.min(3.8, trumps.length * 0.65);
+          shortSuits++;
+        } else if (arr.length >= 5) {
+          longSuits++;
+        }
+
+        const hasKing = arr.some((c) => c.rank === 14);
+        const hasQueen = arr.some((c) => c.rank === 13);
+        const hasKnight = arr.some((c) => c.rank === 12);
+
+        if (hasKing) {
+          if (arr.length >= 3) suitPts += 4.0;
+          else if (arr.length === 2) suitPts += 3.0;
+          else suitPts += 1.0;
+        }
+        if (hasQueen) {
+          if (arr.length >= 3) suitPts += 2.3;
+          else if (arr.length === 2) suitPts += 1.6;
+          else suitPts += 0.5;
+        }
+        if (hasKnight && arr.length >= 3) {
+          suitPts += 1.1;
+        }
+      });
+
+      const petitAdjust = hasPetit
+        ? (trumps.length >= 9 ? 4.2 : trumps.length >= 7 ? 2.4 : -6.0)
+        : 0;
+
+      const fourPlayerAdjust = playerCount === 4 ? 1.2 : 0.8;
+      const baseTrumpWeight = playerCount === 4 ? 1.9 : 1.65;
+
+      const score =
+        trumps.length * baseTrumpWeight +
+        highTrumps * 1.3 +
+        midTrumps * 0.45 +
+        bouts.length * 3.4 +
+        suitPts +
+        coupePts +
+        longSuits * 1.0 +
+        petitAdjust +
+        fourPlayerAdjust;
+
+      return {
+        trumpsCount: trumps.length,
+        boutsCount: bouts.length,
+        hasPetit,
+        has21,
+        hasExcuse,
+        highTrumps,
+        shortSuits,
+        score
+      };
+    }
+
+    function botChooseContract(p) {
+      const ev = evaluateHandFft(p.hand);
+      const minMult = state.highest ? state.highest.mult + 1 : 1;
+
+      if (playerCount === 4) {
+        if (
+          minMult <= 6 &&
+          ev.score >= 28.0 &&
+          ev.trumpsCount >= 9 &&
+          ev.boutsCount >= 3 &&
+          ev.has21 &&
+          (!ev.hasPetit || ev.trumpsCount >= 10)
+        ) {
+          return CONTRACTS[3];
+        }
+        if (
+          minMult <= 4 &&
+          ev.score >= 23.0 &&
+          ev.trumpsCount >= 8 &&
+          ev.boutsCount >= 2 &&
+          (ev.has21 || ev.highTrumps >= 2)
+        ) {
+          return CONTRACTS[2];
+        }
+        if (
+          minMult <= 2 &&
+          ev.score >= 17.6 &&
+          ev.trumpsCount >= 6 &&
+          (ev.boutsCount >= 2 || (ev.boutsCount >= 1 && ev.trumpsCount >= 7))
+        ) {
+          return CONTRACTS[1];
+        }
+        if (
+          minMult <= 1 &&
+          ev.score >= 13.0 &&
+          (ev.trumpsCount >= 5 || (ev.trumpsCount >= 4 && ev.boutsCount >= 2 && ev.shortSuits >= 1))
+        ) {
+          return CONTRACTS[0];
+        }
+        return null;
+      }
+
+      if (
+        minMult <= 6 &&
+        ev.score >= 28.0 &&
+        ev.trumpsCount >= 9 &&
+        ev.boutsCount >= 3 &&
+        ev.has21
+      ) {
+        return CONTRACTS[3];
+      }
+      if (
+        minMult <= 4 &&
+        ev.score >= 23.0 &&
+        ev.trumpsCount >= 8 &&
+        ev.boutsCount >= 2
+      ) {
+        return CONTRACTS[2];
+      }
+      if (
+        minMult <= 2 &&
+        ev.score >= 17.8 &&
+        ev.trumpsCount >= 6 &&
+        ev.boutsCount >= 1
+      ) {
+        return CONTRACTS[1];
+      }
+      if (
+        minMult <= 1 &&
+        ev.score >= 13.5 &&
+        (ev.trumpsCount >= 5 || (ev.trumpsCount >= 4 && ev.boutsCount >= 2))
+      ) {
+        return CONTRACTS[0];
+      }
+      return null;
+    }
+
+    function chooseBotEcart(hand, need) {
+      const suitCount = { pique: 0, coeur: 0, carreau: 0, trefle: 0 };
+      hand.forEach((c) => { if (c.kind === "suit") suitCount[c.suit]++; });
+      const ranked = hand.slice().sort((a, b) => scoreForDiscard(a, suitCount) - scoreForDiscard(b, suitCount));
+      return ranked.slice(0, need);
+    }
+
+    function scoreForDiscard(c, suitCount) {
+      if (c.bout) return 2000;
+      if (c.kind === "excuse") return 1800;
+      if (c.kind === "atout") return 500 + c.val * 14;
+      if (c.rank === 14) return suitCount[c.suit] >= 3 ? 340 : (suitCount[c.suit] === 2 ? 250 : 120);
+      if (c.rank === 13) return suitCount[c.suit] >= 3 ? 220 : (suitCount[c.suit] === 2 ? 155 : 75);
+      if (c.rank === 12) return suitCount[c.suit] >= 3 ? 135 : 60;
+      let cost = c.rank * 1.4;
+      if (suitCount[c.suit] === 1) cost -= 42;
+      else if (suitCount[c.suit] === 2) cost -= 20;
+      return cost;
+    }
+
+    function applyBid(pIdx, contract) {
+      const p = state.players[pIdx];
+      if (!p || p.passed || p.bidText) return;
+      state.bidsCount++;
+      if (!contract) {
+        p.passed = true;
+        p.bidText = "Passe";
+        logMsg(p.name + " passe.");
+        speakContract(p.name + " passe.");
+      } else {
+        p.bidText = "👑 " + contract.name + " (×" + contract.mult + ")" + (state.chelem ? " + Chelem" : "");
+        state.highest = { idx: pIdx, name: contract.name, mult: contract.mult, showChien: contract.showChien };
+        logMsg(p.name + " (Preneur) annonce " + contract.name + " (×" + contract.mult + ").");
+        speakContract(p.name + " annonce " + contract.name + (state.chelem ? " avec Chelem" : "") + ".");
+      }
+    }
+
+    function nextBidderIdx() {
+      for (let step = 1; step <= playerCount; step++) {
+        const cand = (state.turn + step) % playerCount;
+        if (!state.players[cand].passed && !state.players[cand].bidText) return cand;
+      }
+      for (let step = 1; step <= playerCount; step++) {
+        const cand = (state.turn + step) % playerCount;
+        if (!state.players[cand].passed) return cand;
+      }
+      return state.turn;
+    }
+
+    function biddingDone() {
+      const everyoneActed = state.players.every((p) => p.passed || Boolean(p.bidText));
+      if (everyoneActed) return true;
+      const active = state.players.filter((p) => !p.passed);
+      if (active.length === 0) return true;
+      if (active.length === 1 && state.highest && active[0].bidText) return true;
+      return false;
+    }
+
+    function setCalledCardAndProceed(cc) {
+      const myToken = dealToken;
+      state.calledCard = cc;
+      detectPartnerFromCalledCard();
+      const taker = state.players[state.highest.idx];
+      const txt = formatCalledCard(cc);
+      taker.bidText = "👑 " + state.highest.name + " (×" + state.highest.mult + ") • Appel : " + txt + (state.chelem ? " + Chelem" : "");
+      logMsg(taker.name + " (Preneur) appelle " + txt + " (partenaire inconnu jusqu'à la chute de la carte).");
+      speakContract(taker.name + " appelle " + cc.title + " de " + cc.labelFr + ".");
+
+      state.showCalledFlash = true;
+      renderAll();
+      state.flashTimer = setTimeout(() => {
+        if (myToken !== dealToken) return;
+        state.flashTimer = null;
+        state.showCalledFlash = false;
+        proceedAfterContract(myToken);
+      }, getSpeedCfg().flashMs);
+    }
+
+    function finishBidding(myToken = dealToken) {
+      if (myToken !== dealToken) return;
+      if (!state.highest) {
+        logMsg("Tout le monde a passé : nouvelle donne.");
+        speakContract("Tout le monde a passé, nouvelle donne.");
+        startNewDeal(false);
+        return;
+      }
+      const taker = state.players[state.highest.idx];
+      if (playerCount === 5) {
+        if (!isControlledByBot(taker)) {
+          state.phase = "calling";
+          state.turn = taker.idx;
+          logMsg("À 5 joueurs : choisissez la carte à appeler (Roi, ou Dame si vous avez les 4 Rois).");
+          renderAll();
+          return;
+        }
+        const chosenCall = botChooseCalledCard(taker);
+        setCalledCardAndProceed(chosenCall);
+        return;
+      }
+      proceedAfterContract(myToken);
+    }
+
+    function proceedAfterContract(myToken = dealToken) {
+      if (myToken !== dealToken) return;
+      const taker = state.players[state.highest.idx];
+      if (!state.highest.showChien) {
+        if (state.highest.mult === 4) {
+          taker.won = taker.won.concat(state.chienAll);
+          logMsg("Garde sans : chien caché acquis à " + taker.name + " (Preneur).");
+        } else {
+          logMsg("Garde contre : chien caché acquis à la défense.");
+        }
+        state.chien = [];
+        state.phase = "playing";
+        state.turn = state.highest.idx;
+        renderAll();
+        scheduleBotStep(myToken);
+        return;
+      }
+
+      state.phase = "chien";
+      state.showChienNow = true;
+      logMsg("Chien dévoilé pour " + taker.name + " (Preneur • " + state.highest.name + ") — fermeture manuelle au clic.");
+      renderAll();
+    }
+
+    function closeChien() {
+      const myToken = dealToken;
+      if (state.phase !== "chien") return;
+      state.showChienNow = false;
+      const taker = state.players[state.highest.idx];
+      const need = playerCount === 5 ? 3 : 6;
+      taker.hand = sortHand(taker.hand.concat(state.chienAll));
+      detectPartnerFromCalledCard();
+      state.chien = [];
+      state.pickedEcart = [];
+
+      if (!isControlledByBot(taker)) {
+        state.phase = "ecart";
+        state.turn = taker.idx;
+        logMsg("Choisissez " + need + " cartes pour votre écart (sans Bouts, Atouts ni Excuse).");
+        renderAll();
+      } else {
+        const chosen = chooseBotEcart(taker.hand, need);
+        const ids = new Set(chosen.map((c) => c.id));
+        state.ecart = taker.hand.filter((c) => ids.has(c.id));
+        taker.hand = sortHand(taker.hand.filter((c) => !ids.has(c.id)));
+        taker.won = taker.won.concat(state.ecart);
+        state.phase = "playing";
+        state.turn = state.highest.idx;
+        logMsg(taker.name + " (Preneur) a constitué son écart et mène le jeu.");
+        renderAll();
+        scheduleBotStep(myToken);
+      }
+    }
+
+    function canDiscard(card) {
+      return !card.bout && card.kind !== "atout" && card.kind !== "excuse";
+    }
+
+    function togglePickEcart(cardId) {
+      if (state.phase !== "ecart") return;
+      const taker = state.players[state.highest.idx];
+      if (!taker || isControlledByBot(taker)) return;
+      const card = taker.hand.find((c) => c.id === cardId);
+      if (!card || !canDiscard(card)) return;
+      const need = playerCount === 5 ? 3 : 6;
+      const pos = state.pickedEcart.indexOf(cardId);
+      if (pos >= 0) state.pickedEcart.splice(pos, 1);
+      else if (state.pickedEcart.length < need) state.pickedEcart.push(cardId);
+      renderAll();
+    }
+
+    function confirmHumanEcart() {
+      const myToken = dealToken;
+      const taker = state.players[state.highest.idx];
+      const need = playerCount === 5 ? 3 : 6;
+      if (state.pickedEcart.length !== need) return;
+      const ids = new Set(state.pickedEcart);
+      state.ecart = taker.hand.filter((c) => ids.has(c.id));
+      taker.hand = sortHand(taker.hand.filter((c) => !ids.has(c.id)));
+      taker.won = taker.won.concat(state.ecart);
+      state.pickedEcart = [];
+      state.phase = "playing";
+      state.turn = state.highest.idx;
+      logMsg("Écart validé. À vous de jouer.");
+      renderAll();
+      scheduleBotStep(myToken);
+    }
+
+    function announcePoignee(pIdx, pChoice) {
+      if (state.poignee) return;
+      const p = state.players[pIdx];
+      if (!p) return;
+      state.poignee = {
+        playerIdx: p.idx,
+        playerName: p.name,
+        typeName: pChoice.typeName,
+        trumpCount: pChoice.trumpCount,
+        bonus: pChoice.bonus,
+        cards: Array.isArray(pChoice.cards) ? pChoice.cards.slice() : [],
+        hasExcuse: Boolean(pChoice.hasExcuse)
+      };
+      state.poigneeOpen = true;
+      const excuseNote = state.poignee.hasExcuse ? " (Excuse présentée : plus d'autre atout derrière dans la main)" : "";
+      const msg = p.name + " présente une " + pChoice.typeName + " (" + pChoice.trumpCount + " atouts, prime +" + pChoice.bonus + " pts au camp vainqueur)" + excuseNote + ".";
+      logMsg(msg);
+      if (isControlledByBot(p)) {
+        speakContract(p.name + " montre une " + pChoice.typeName + ".");
+      }
+      renderAll();
+    }
+
+    function maybeBotAnnouncePoignee(p) {
+      if (state.poignee || state.trickNumber !== 0 || state.trick.length !== 0) return;
+      if (!isControlledByBot(p)) return;
+      const opts = getAvailablePoignees(p.hand);
+      if (!opts.length) return;
+      announcePoignee(p.idx, opts[0]);
+    }
+
+    function isCalledSuitLeadForbidden(player) {
+      const takerIdx = state.highest ? state.highest.idx : -1;
+      if (playerCount !== 5 || !state.calledCard || state.trick.length !== 0) return false;
+      if (player.idx !== takerIdx) return false;
+      if (state.trickNumber !== 0) return false;
+      return !playerHoldsCalledCard(player);
+    }
+
+    function getLegalCards(player) {
+      const hand = player.hand;
+      if (!hand.length) return [];
+      const nonExcuse = hand.filter((c) => c.kind !== "excuse");
+      const excuse = hand.filter((c) => c.kind === "excuse");
+
+      let pool = hand.slice();
+      if (state.trick.length) {
+        const lead = state.trick.find((t) => t.card.kind !== "excuse");
+        if (lead) {
+          const maxTrumpOnTrick = state.trick
+            .filter((t) => t.card.kind === "atout")
+            .reduce((m, t) => Math.max(m, t.card.val), 0);
+
+          if (lead.card.kind === "suit") {
+            const sameSuit = nonExcuse.filter((c) => c.kind === "suit" && c.suit === lead.card.suit);
+            if (sameSuit.length) {
+              pool = sameSuit.concat(excuse);
+            } else {
+              const trumps = nonExcuse.filter((c) => c.kind === "atout");
+              if (trumps.length) {
+                const higherTrumps = trumps.filter((c) => c.val > maxTrumpOnTrick);
+                pool = (higherTrumps.length ? higherTrumps : trumps).concat(excuse);
+              }
+            }
+          } else if (lead.card.kind === "atout") {
+            const trumps = nonExcuse.filter((c) => c.kind === "atout");
+            if (trumps.length) {
+              const higherTrumps = trumps.filter((c) => c.val > maxTrumpOnTrick);
+              pool = (higherTrumps.length ? higherTrumps : trumps).concat(excuse);
+            }
+          }
+        }
+      } else if (isCalledSuitLeadForbidden(player)) {
+        const withoutCalledSuit = pool.filter((c) => !(c.kind === "suit" && c.suit === state.calledCard.suit));
+        if (withoutCalledSuit.length) {
+          pool = withoutCalledSuit;
+        }
+      }
+
+      if (state.trickNumber === 17 && !state.chelem) {
+        const withoutExcuse = pool.filter((c) => c.kind !== "excuse");
+        if (withoutExcuse.length) return withoutExcuse;
+      }
+      return pool.length ? pool : hand.slice();
+    }
+
+    function hasHigherTrumpRemaining(val) {
+      for (let v = val + 1; v <= 21; v++) {
+        if (!state.seenTrumps.has(v)) return true;
+      }
+      return false;
+    }
+
+    function getUnseenTrumpsCount() {
+      let unseen = 0;
+      for (let v = 1; v <= 21; v++) {
+        if (!state.seenTrumps.has(v)) unseen++;
+      }
+      return unseen;
+    }
+
+    function recordTakerKnowledge(pIdx, card) {
+      state.seenCards.add(card.id);
+      if (card.kind === "atout") state.seenTrumps.add(card.val);
+      const takerIdx = state.highest ? state.highest.idx : -1;
+      if (pIdx === takerIdx) {
+        if (state.trick.length > 0 && card.kind !== "excuse") {
+          const lead = state.trick[0];
+          if (lead && lead.card.kind === "suit" && card.kind !== "suit") {
+            state.takerVoidSuits.add(lead.card.suit);
+          }
+        }
+      } else if (state.trick.length > 0 && card.kind !== "excuse") {
+        const lead = state.trick[0];
+        if (lead && lead.card.kind === "suit" && card.kind !== "suit") {
+          state.defenseVoidSuits.add(lead.card.suit);
+        }
+      }
+    }
+
+    function checkCalledCardPlayed(pIdx, card) {
+      if (playerCount !== 5 || !state.calledCard || state.partnerRevealed) return;
+      if (
+        card.kind === "suit" &&
+        card.suit === state.calledCard.suit &&
+        card.rank === state.calledCard.rank
+      ) {
+        state.partnerRevealed = true;
+        const takerIdx = state.highest ? state.highest.idx : -1;
+        if (pIdx !== takerIdx) {
+          state.partnerIdx = pIdx;
+          logMsg("PARTENAIRE RÉVÉLÉ : " + state.players[pIdx].name + " (Partenaire) a joué " + formatCalledCard(state.calledCard) + " !");
+        } else {
+          logMsg("Carte appelée " + formatCalledCard(state.calledCard) + " tombée par le Preneur (" + state.players[pIdx].name + ").");
+        }
+      }
+    }
+
+    function isDefenseSureOfTrick(card, p, takerIdx) {
+      const hasTrumpInHand = p.hand.some((c) => c.kind === "atout");
+      if (hasTrumpInHand) return false;
+
+      const winEntry = state.trick.length ? findTrickWinner(state.trick) : null;
+      const isLastToPlayInTrick = state.trick.length === playerCount - 1;
+
+      if (isLastToPlayInTrick) {
+        if (!winEntry) return false;
+        const testTrick = state.trick.concat({ pIdx: p.idx, playerName: p.name, card });
+        const finalWin = findTrickWinner(testTrick);
+        return finalWin && finalWin.pIdx !== takerIdx;
+      }
+
+      if (winEntry && winEntry.pIdx !== takerIdx && winEntry.card.kind === "atout" && !hasHigherTrumpRemaining(winEntry.card.val)) {
+        return true;
+      }
+      return false;
+    }
+
+    function canSafelyLeadPetitAt18(p, isAttackSide) {
+      if (state.trickNumber !== 17 || state.trick.length !== 0) return false;
+      const petit = p.hand.find((c) => c.kind === "atout" && c.val === 1);
+      if (!petit) return false;
+      if (!isAttackSide) return false;
+      const unseenHigherTrumps = hasHigherTrumpRemaining(1);
+      const myTrumps = p.hand.filter((c) => c.kind === "atout");
+      const strongHand = myTrumps.length >= 6 || p.hand.filter((c) => c.bout).length >= 2;
+      return !unseenHigherTrumps || (strongHand && getUnseenTrumpsCount() <= 2);
+    }
+
+    function getSuitCountsInHand(hand) {
+      const counts = { pique: 0, coeur: 0, carreau: 0, trefle: 0 };
+      hand.forEach((c) => {
+        if (c.kind === "suit") counts[c.suit]++;
+      });
+      return counts;
+    }
+
+    function isSuitMasterInHand(card, hand) {
+      if (!card || card.kind !== "suit") return false;
+      if (state.takerVoidSuits.has(card.suit)) return false;
+      const sameSuitHigherSeen = Array.from(state.seenCards).filter((id) => {
+        if (!id.startsWith(card.suit + "_")) return false;
+        const r = Number(id.split("_")[1] || 0);
+        return r > card.rank;
+      });
+      const sameSuitHigherInHand = hand.filter((c) => c.kind === "suit" && c.suit === card.suit && c.rank > card.rank);
+      const totalHigher = 14 - card.rank;
+      return sameSuitHigherSeen.length + sameSuitHigherInHand.length >= totalHigher;
+    }
+
+    function scoreLegalMoveForBot(card, p, isAttackSide, takerIdx) {
+      const suitCounts = getSuitCountsInHand(p.hand);
+      const myTrumps = p.hand.filter((c) => c.kind === "atout").sort((a, b) => a.val - b.val);
+      const highestTrumpVal = myTrumps.length ? myTrumps[myTrumps.length - 1].val : 0;
+
+      if (card.kind === "excuse") {
+        if (state.trickNumber === 17 && !state.chelem) {
+          return -99999;
+        }
+        if (state.trickNumber === 17 && state.chelem) {
+          return 135;
+        }
+        const winEntry = state.trick.length ? findTrickWinner(state.trick) : null;
+        const takerCurrentlyWinning = winEntry ? winEntry.pIdx === takerIdx : false;
+        const attackCurrentlyWinning = winEntry
+          ? (winEntry.pIdx === takerIdx || (isPartnerDisplayed() && winEntry.pIdx === state.partnerIdx))
+          : false;
+        if (isAttackSide) {
+          return attackCurrentlyWinning ? -80 : 48;
+        }
+        return takerCurrentlyWinning ? 105 : -65;
+      }
+
+      if (state.trickNumber === 17 && state.trick.length === 0 && card.kind === "atout" && card.val === 1) {
+        if (canSafelyLeadPetitAt18(p, isAttackSide)) {
+          return 520;
+        }
+        return -520;
+      }
+
+      let score = 0;
+      const trickPts = state.trick.reduce((s, e) => s + e.card.pts, 0) + card.pts;
+      const winEntry = state.trick.length ? findTrickWinner(state.trick) : null;
+      const takerCurrentlyWinning = winEntry ? winEntry.pIdx === takerIdx : false;
+      const attackAllyWinning = winEntry && isAttackSide && (
+        (winEntry.pIdx === takerIdx && p.idx !== takerIdx) ||
+        (isPartnerDisplayed() && winEntry.pIdx === state.partnerIdx && p.idx !== state.partnerIdx)
+      );
+      const defenseAllyWinning = winEntry && !isAttackSide && winEntry.pIdx !== takerIdx && winEntry.pIdx !== p.idx;
+
+      const takerPlaysAfterMe =
+        !isAttackSide &&
+        state.trick.some((e) => e.pIdx === takerIdx) === false;
+
+      if (!isAttackSide && isDefenseSureOfTrick(card, p, takerIdx)) {
+        return 275 + card.pts * 38;
+      }
+
+      if (!state.trick.length) {
+        if (isAttackSide) {
+          if (card.kind === "atout") {
+            if (card.val === 1) return state.trickNumber === 17 ? 520 : -140;
+            const leadsTrumpPull = myTrumps.length >= 4 && highestTrumpVal >= 15;
+            if (!hasHigherTrumpRemaining(card.val)) {
+              score += 118;
+            } else if (leadsTrumpPull) {
+              score += card.val >= 14 ? 76 : (card.val >= 9 ? 58 : 34);
+            } else {
+              score += card.val >= 16 ? 44 : 18;
+            }
+          } else if (card.kind === "suit") {
+            const len = suitCounts[card.suit] || 0;
+            if (isSuitMasterInHand(card, p.hand)) {
+              score += 88;
+            } else if (card.rank === 14 && len >= 3) {
+              score += 68;
+            } else if (card.rank <= 7 && len >= 4) {
+              score += 54;
+            } else if (card.rank <= 9) {
+              score += 32;
+            } else {
+              score += 12;
+            }
+          }
+          if (card.bout) score -= 115;
+        } else {
+          if (card.kind === "suit") {
+            const len = suitCounts[card.suit] || 0;
+            if (state.takerVoidSuits.has(card.suit)) {
+              score += 118;
+              if (card.rank >= 13) score -= 24;
+            } else if (takerPlaysAfterMe && card.rank === 14 && len >= 2) {
+              score += 78;
+            } else if (card.rank >= 5 && card.rank <= 9 && len >= 2) {
+              score += 64;
+            } else if (card.rank <= 5) {
+              score += 48;
+            } else if (card.rank === 14) {
+              score += len >= 3 ? 42 : 16;
+            } else if (card.rank === 13) {
+              score += len >= 3 ? 28 : 10;
+            }
+          } else if (card.kind === "atout") {
+            if (card.val === 1) return -160;
+            if (card.val <= 7 && myTrumps.length <= 3) {
+              score += 42;
+            } else if (!hasHigherTrumpRemaining(card.val) && trickPts >= 4) {
+              score += 64;
+            } else {
+              score += 6;
+            }
+          }
+          if (card.bout) score -= 140;
+        }
+        return score;
+      }
+
+      const lead = state.trick.find((t) => t.card.kind !== "excuse");
+      const maxOnTrick = state.trick.filter((t) => t.card.kind === "atout").reduce((m, t) => Math.max(m, t.card.val), 0);
+      const winsWithThisCard =
+        (card.kind === "atout" && card.val > maxOnTrick) ||
+        (card.kind === "suit" && maxOnTrick === 0 && lead && lead.card.kind === "suit" && card.suit === lead.card.suit &&
+          (!winEntry || winEntry.card.kind !== "suit" || card.rank > winEntry.card.rank));
+
+      if (isAttackSide) {
+        if (attackAllyWinning) {
+          if (!winsWithThisCard) {
+            score += 85 + card.pts * 14.0;
+            if (card.bout) score -= 130;
+          } else {
+            score -= 35;
+          }
+        } else if (winsWithThisCard) {
+          score += 62 + trickPts * 6.0;
+          if (card.kind === "atout" && card.val >= 17 && trickPts < 2.5) score -= 24;
+          if (card.kind === "atout" && card.val === 1 && state.trickNumber < 17) score -= 95;
+        } else {
+          score += 22 - card.pts * 6.5;
+          if (card.bout) score -= 140;
+        }
+      } else {
+        if (defenseAllyWinning) {
+          if (!winsWithThisCard) {
+            score += 82 + card.pts * 16.0;
+            if (card.bout) score -= 155;
+            if (card.kind === "atout" && card.val === 1 && state.trickNumber < 17) score -= 120;
+          } else {
+            score -= 26;
+          }
+        } else if (winsWithThisCard && (takerCurrentlyWinning || trickPts >= 1.5 || state.trickNumber === 17)) {
+          score += 88 + trickPts * 7.5;
+          if (card.kind === "atout" && card.val === 1 && state.trickNumber < 17) score -= 125;
+          if (card.kind === "atout" && card.val > 1 && trickPts < 2.0 && !takerCurrentlyWinning) score -= 15;
+        } else {
+          score += 28 - card.pts * 5.5;
+          if (card.kind === "atout" && card.val === 1 && state.trickNumber < 17) score -= 125;
+          if (card.bout) score -= 155;
+        }
+      }
+      return score;
+    }
+
+    function botChooseCardFft(p) {
+      maybeBotAnnouncePoignee(p);
+      const legal = getLegalCards(p);
+      if (!legal.length) return null;
+      if (legal.length === 1) return legal[0];
+      const takerIdx = state.highest ? state.highest.idx : 0;
+      const isAttackSide = p.idx === takerIdx || (isPartnerDisplayed() && p.idx === state.partnerIdx);
+      const ranked = legal.slice().sort((a, b) => scoreLegalMoveForBot(b, p, isAttackSide, takerIdx) - scoreLegalMoveForBot(a, p, isAttackSide, takerIdx));
+      return ranked[0];
+    }
+
+    function playCard(pIdx, cardId) {
+      if (state.phase !== "playing" || pIdx !== state.turn || state.resolvingTrick || state.showCalledFlash) return;
+      const myToken = dealToken;
+      const p = state.players[pIdx];
+      if (!p || !p.hand.length) return;
+      const legal = getLegalCards(p);
+      const card = legal.find((c) => c.id === cardId) || legal[0];
+      if (!card) return;
+      recordTakerKnowledge(pIdx, card);
+      checkCalledCardPlayed(pIdx, card);
+      p.hand = p.hand.filter((c) => c.id !== card.id);
+      state.trick.push({ pIdx, playerName: p.name, card });
+      playCardSound();
+      logMsg(p.name + " joue " + cardText(card) + ".");
+
+      if (state.trick.length >= playerCount) {
+        state.resolvingTrick = true;
+        renderAll();
+        state.trickTimer = setTimeout(() => {
+          if (myToken !== dealToken) return;
+          resolveTrick(myToken);
+        }, getSpeedCfg().trickMs);
+      } else {
+        let nextIdx = (state.turn + 1) % playerCount;
+        let guard = 0;
+        while (state.players[nextIdx] && state.players[nextIdx].hand.length === 0 && guard < playerCount) {
+          nextIdx = (nextIdx + 1) % playerCount;
+          guard++;
+        }
+        state.turn = nextIdx;
+        renderAll();
+        scheduleBotStep(myToken);
+      }
+    }
+
+    function findTrickWinner(entries) {
+      const trumps = entries.filter((e) => e.card.kind === "atout");
+      if (trumps.length) {
+        trumps.sort((a, b) => b.card.val - a.card.val);
+        return trumps[0];
+      }
+      const first = entries.find((e) => e.card.kind !== "excuse") || entries[0];
+      if (first.card.kind === "suit") {
+        const same = entries.filter((e) => e.card.kind === "suit" && e.card.suit === first.card.suit);
+        if (same.length) {
+          same.sort((a, b) => b.card.rank - a.card.rank);
+          return same[0];
+        }
+      }
+      return first;
+    }
+
+    function resolveTrick(myToken = dealToken) {
+      if (myToken !== dealToken) return;
+      state.trickTimer = null;
+      state.resolvingTrick = false;
+      if (state.phase !== "playing" || !state.trick.length) return;
+      state.trickNumber++;
+      const winEntry = findTrickWinner(state.trick);
+      const winner = state.players[winEntry.pIdx];
+      const cards = state.trick.map((e) => e.card);
+      winner.won = winner.won.concat(cards);
+      state.trickWinners.push(winEntry.pIdx);
+      if (state.trickNumber === 18 && cards.some((c) => c.kind === "atout" && c.val === 1)) {
+        state.petitEndWinner = winEntry.pIdx;
+      }
+      state.lastTrick = state.trick.slice();
+      state.lastWinner = winner.name;
+      state.lastWinnerIdx = winEntry.pIdx;
+      state.trick = [];
+      logMsg("Pli " + state.trickNumber + "/18 remporté par " + winner.name + ".");
+
+      if (state.trickNumber >= 18 || state.players.every((pl) => pl.hand.length === 0)) {
+        finishGame();
+      } else {
+        state.turn = winEntry.pIdx;
+        renderAll();
+        scheduleBotStep(myToken);
+      }
+    }
+
+    function sumPts(cards) {
+      return Math.round(cards.reduce((s, c) => s + c.pts, 0) * 2) / 2;
+    }
+
+    function reqPts(bouts) {
+      if (bouts >= 3) return 36;
+      if (bouts === 2) return 41;
+      if (bouts === 1) return 51;
+      return 56;
+    }
+
+    function finishGame() {
+      state.phase = "ended";
+      state.scoreSheetOpen = true;
+      activeTab = "table";
+      const takerIdx = state.highest ? state.highest.idx : 0;
+      const taker = state.players[takerIdx];
+      const contractName = state.highest ? state.highest.name : "Prise";
+      const mult = state.highest ? state.highest.mult : 1;
+
+      const hasPartner = playerCount === 5 && hasActivePartner();
+      const isAttackIdx = (idx) => idx === takerIdx || (hasPartner && idx === state.partnerIdx);
+
+      const rawTakerPts = sumPts(taker.won);
+      const bouts = taker.won.filter((c) => c.bout).length;
+      const need = reqPts(bouts);
+
+      let effectivePts = rawTakerPts;
+      if (effectivePts % 1 !== 0) {
+        effectivePts = effectivePts >= need ? Math.floor(effectivePts) : Math.ceil(effectivePts);
+      }
+
+      const ok = effectivePts >= need;
+      const diff = Math.abs(Math.round((effectivePts - need) * 2) / 2);
+      const baseContract = (25 + diff) * mult;
+
+      let petitAuBoutDelta = 0;
+      let petitAuBoutLabel = "Aucun";
+      if (state.petitEndWinner !== null) {
+        const petitAttackWon = isAttackIdx(state.petitEndWinner);
+        petitAuBoutDelta = petitAttackWon ? 10 * mult : -10 * mult;
+        petitAuBoutLabel = (petitAttackWon ? "Attaque" : "Défense") + " (" + fmtSigned(petitAuBoutDelta) + ")";
+      }
+
+      let poigneeBonus = 0;
+      let poigneeLabel = "Aucune";
+      if (state.poignee) {
+        const announcerIsAttack = isAttackIdx(state.poignee.playerIdx);
+        const poigneeForAttack = (announcerIsAttack && ok) || (!announcerIsAttack && !ok);
+        poigneeBonus = poigneeForAttack ? state.poignee.bonus : -state.poignee.bonus;
+        poigneeLabel = state.poignee.typeName + " (" + fmtSigned(poigneeBonus) + ")";
+      }
+
+      const allTricksWonByAttack =
+        state.trickWinners.length === 18 && state.trickWinners.every((wIdx) => isAttackIdx(wIdx));
+      let chelemPrime = 0;
+      let chelemLabel = "Non demandé";
+      if (state.chelem && allTricksWonByAttack) {
+        chelemPrime = 400;
+        chelemLabel = "Annoncé et réalisé (+400)";
+      } else if (state.chelem && !allTricksWonByAttack) {
+        chelemPrime = -200;
+        chelemLabel = "Annoncé mais non réalisé (-200)";
+      } else if (!state.chelem && allTricksWonByAttack) {
+        chelemPrime = 200;
+        chelemLabel = "Non annoncé mais réalisé (+200)";
+      }
+
+      const signedBase = (ok ? baseContract : -baseContract) + petitAuBoutDelta + poigneeBonus + chelemPrime;
+
+      const deltas = state.players.map(() => 0);
+      if (playerCount === 5) {
+        if (hasPartner) {
+          deltas[takerIdx] = signedBase * 2;
+          deltas[state.partnerIdx] = signedBase;
+          state.players.forEach((p) => {
+            if (p.idx !== takerIdx && p.idx !== state.partnerIdx) deltas[p.idx] = -signedBase;
+          });
+        } else {
+          deltas[takerIdx] = signedBase * 4;
+          state.players.forEach((p) => {
+            if (p.idx !== takerIdx) deltas[p.idx] = -signedBase;
+          });
+        }
+      } else {
+        deltas[takerIdx] = signedBase * 3;
+        state.players.forEach((p) => {
+          if (p.idx !== takerIdx) deltas[p.idx] = -signedBase;
+        });
+      }
+
+      state.lastDeltas = {};
+      state.players.forEach((p) => {
+        const d = deltas[p.idx];
+        state.lastDeltas[p.name] = d;
+        const xpChange = d >= 0 ? 60 * mult : -10 * mult;
+        xpByName[p.name] = Math.min(MAX_LEVEL * 10, Math.max(0, (xpByName[p.name] || 0) + xpChange));
+      });
+
+      const fredDelta = deltas[0];
+      const fredXpChange = fredDelta >= 0 ? 60 * mult : -10 * mult;
+
+      let tournamentJustWonByFred = false;
+
+      if (mode === "normal") {
+        normalGames++;
+        state.players.forEach((p) => {
+          normalScores[p.name] = (normalScores[p.name] || 0) + deltas[p.idx];
+        });
+      } else {
+        const mIdx = Math.min(2, Math.max(0, tournoi.manche - 1));
+        state.players.forEach((p) => {
+          tournoi.scores[p.name][mIdx] += deltas[p.idx];
+        });
+        tournoi.done = Math.min(24, tournoi.done + 1);
+        if (tournoi.done >= 24) {
+          tournoi.finished = true;
+          tournoi.manche = 3;
+          tournoi.partie = 8;
+          const rankedTournoi = ALL_NAMES.slice()
+            .map((name) => ({ name, total: getTournoiTotal(name) }))
+            .sort((a, b) => b.total - a.total);
+          const champ = rankedTournoi[0];
+          tournoi.champion = champ ? champ.name : "Fredolo";
+          if (tournoi.champion === "Fredolo") {
+            xpByName.Fredolo = Math.min(MAX_LEVEL * 10, (xpByName.Fredolo || 0) + 500);
+            tournoi.rewardText = "🏆 VICTOIRE DU TOURNOI (3×8) — Fredolo : Trophée d'Or FFT +500 XP Bonus + Titre de Champion Suprême (" + fmtSigned(champ.total) + " pts) !";
+            tournamentJustWonByFred = true;
+          } else {
+            tournoi.rewardText = "🏁 Tournoi terminé (24/24) — Vainqueur : " + tournoi.champion + " (" + fmtSigned(champ.total) + " pts).";
+          }
+        } else {
+          tournoi.manche = Math.floor(tournoi.done / 8) + 1;
+          tournoi.partie = (tournoi.done % 8) + 1;
+        }
+      }
+
+      const partnerName = hasPartner ? state.players[state.partnerIdx].name : (playerCount === 5 ? "Seul (sans partenaire)" : "—");
+      state.lastScoreSheet = {
+        modeLabel: mode === "normal" ? "Partie Normale #" + normalGames : "Tournoi — Manche " + tournoi.manche + "/3 • Partie " + tournoi.done + "/24",
+        playerCount,
+        takerName: taker.name,
+        partnerName,
+        contractName,
+        mult,
+        ok,
+        bouts,
+        need,
+        rawTakerPts,
+        effectivePts,
+        diff,
+        baseContract,
+        petitAuBoutLabel,
+        poigneeLabel,
+        chelemLabel,
+        signedBase,
+        rows: state.players.map((p) => {
+          let camp = "🛡️ Défense";
+          let coeff = (ok ? "×(-1)" : "×(+1)");
+          if (p.idx === takerIdx) {
+            camp = "👑 Preneur";
+            coeff = playerCount === 5 ? (hasPartner ? "×2" : "×4") : "×3";
+          } else if (hasPartner && p.idx === state.partnerIdx) {
+            camp = "🤝 Partenaire";
+            coeff = "×1";
+          }
+          return {
+            name: p.name,
+            camp,
+            coeff,
+            delta: deltas[p.idx],
+            cumul: getCumulScore(p.name)
+          };
+        })
+      };
+
+      if (tournamentJustWonByFred) {
+        playTournamentWinSound();
+      } else if (fredDelta > 0) {
+        playDealWinSound();
+      } else if (fredDelta < 0) {
+        playDealLossSound();
+      }
+
+      const callInfo = (playerCount === 5 && state.calledCard) ? " • Appel : " + formatCalledCard(state.calledCard) : "";
+      const partnerSummary = (playerCount === 5 && hasActivePartner())
+        ? " • 🤝 PARTENAIRE : " + state.players[state.partnerIdx].name
+        : (playerCount === 5 && state.calledCard ? " • Sans partenaire (seul)" : "");
+      state.summary =
+        (ok ? "CONTRAT RÉUSSI" : "CHUTE") +
+        " — Preneur : 👑 " + taker.name + " (" + contractName + " ×" + mult + ")" +
+        callInfo +
+        partnerSummary +
+        " • " + effectivePts + " pts / " + need + " requis (" + bouts + " bout(s)) • Part FFT : " + fmtSigned(signedBase) +
+        " • Fredolo : " + fmtSigned(fredDelta) + " pts (" + fmtSigned(fredXpChange) + " XP)" +
+        (tournamentJustWonByFred ? " • 🏆 CHAMPION DU TOURNOI !" : "");
+
+      logMsg(state.summary);
+      persistAllData("Fin de donne");
+      renderAll();
+    }
+
+    function scheduleBotStep(myToken = dealToken) {
+      if (state.botTimer) {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+      }
+      if (myToken !== dealToken || state.resolvingTrick || state.showCalledFlash || state.phase === "ended" || state.phase === "chien") return;
+
+      const spd = getSpeedCfg();
+      if (state.phase === "bidding") {
+        if (biddingDone()) {
+          finishBidding(myToken);
+          return;
+        }
+        const p = state.players[state.turn];
+        if (p && isControlledByBot(p)) {
+          state.botTimer = setTimeout(() => {
+            if (myToken !== dealToken || state.phase !== "bidding" || state.turn !== p.idx) return;
+            state.botTimer = null;
+            applyBid(p.idx, botChooseContract(p));
+            if (biddingDone()) {
+              renderAll();
+              finishBidding(myToken);
+            } else {
+              state.turn = nextBidderIdx();
+              renderAll();
+              scheduleBotStep(myToken);
+            }
+          }, spd.bidMs);
+        }
+      } else if (state.phase === "ecart") {
+        const taker = state.highest ? state.players[state.highest.idx] : null;
+        if (taker && isControlledByBot(taker)) {
+          state.botTimer = setTimeout(() => {
+            if (myToken !== dealToken || state.phase !== "ecart") return;
+            state.botTimer = null;
+            const need = playerCount === 5 ? 3 : 6;
+            const chosen = chooseBotEcart(taker.hand, need);
+            const ids = new Set(chosen.map((c) => c.id));
+            state.ecart = taker.hand.filter((c) => ids.has(c.id));
+            taker.hand = sortHand(taker.hand.filter((c) => !ids.has(c.id)));
+            taker.won = taker.won.concat(state.ecart);
+            state.pickedEcart = [];
+            state.phase = "playing";
+            state.turn = taker.idx;
+            logMsg(taker.name + " (Preneur) a constitué son écart et mène le jeu.");
+            renderAll();
+            scheduleBotStep(myToken);
+          }, spd.bidMs);
+        }
+      } else if (state.phase === "playing") {
+        let p = state.players[state.turn];
+        if (!p || p.hand.length === 0) {
+          const nextWithCards = state.players.find((pl) => pl.hand.length > 0);
+          if (nextWithCards) {
+            state.turn = nextWithCards.idx;
+            p = nextWithCards;
+          } else {
+            finishGame();
+            return;
+          }
+        }
+        if (p && isControlledByBot(p) && p.hand.length) {
+          state.botTimer = setTimeout(() => {
+            if (myToken !== dealToken || state.phase !== "playing" || state.turn !== p.idx || state.resolvingTrick || state.showCalledFlash) return;
+            state.botTimer = null;
+            const chosen = botChooseCardFft(p);
+            if (chosen) {
+              playCard(p.idx, chosen.id);
+            } else if (p.hand.length) {
+              playCard(p.idx, p.hand[0].id);
+            }
+          }, spd.playMs);
+        }
+      }
+    }
+
+    function cardText(c) {
+      if (c.kind === "excuse") return "Excuse ★";
+      if (c.kind === "atout") return "Atout " + c.val;
+      return c.lbl + c.sym;
+    }
+
+    function buildSuitPips(count, sym) {
+      const n = Math.max(1, Math.min(10, Number(count) || 1));
+      const cls = n === 1 ? "pips-area one" : (n <= 4 ? "pips-area few" : "pips-area");
+      const spans = [];
+      for (let i = 0; i < n; i++) spans.push('<span class="pip-item">' + sym + '</span>');
+      return '<div class="' + cls + '">' + spans.join("") + '</div>';
+    }
+
+    function renderCardHtml(c, extraClass = "") {
+      if (!c) return '<div class="card back">TAROT FFT</div>';
+      let cls = "card ";
+      if (c.kind === "excuse") cls += "excuse";
+      else if (c.kind === "atout") cls += "atout";
+      else cls += "face" + (c.red ? " red" : "");
+      if (extraClass) cls += " " + extraClass;
+
+      if (c.kind === "excuse") {
+        return '<div class="' + cls + '" data-card-id="' + c.id + '">' +
+          '<div class="c-corner"><span>★</span><span>EXCUSE</span></div>' +
+          '<div class="center-box"><div class="big-num">★</div><div class="mini-lbl">Excuse</div></div>' +
+          '<div class="c-corner c-corner-bot"><span>★</span><span>EXCUSE</span></div>' +
+          '</div>';
+      }
+
+      if (c.kind === "atout") {
+        const boutTxt = c.bout ? " • BOUT" : "";
+        return '<div class="' + cls + '" data-card-id="' + c.id + '">' +
+          '<div class="c-corner"><span>' + c.lbl + '</span><span>ATOUT</span></div>' +
+          '<div class="center-box"><div class="big-num">' + c.lbl + '</div><div class="mini-lbl">Atout' + boutTxt + '</div></div>' +
+          '<div class="c-corner c-corner-bot"><span>' + c.lbl + '</span><span>ATOUT</span></div>' +
+          '</div>';
+      }
+
+      const bodyHtml = (c.rank >= 1 && c.rank <= 10)
+        ? buildSuitPips(c.rank, c.sym)
+        : '<div class="center-box"><div class="big-num">' + c.lbl + '</div><div class="pip-item">' + c.sym + '</div></div>';
+
+      return '<div class="' + cls + '" data-card-id="' + c.id + '">' +
+        '<div class="c-corner"><span>' + c.lbl + '</span><span>' + c.sym + '</span></div>' +
+        bodyHtml +
+        '<div class="c-corner c-corner-bot"><span>' + c.lbl + '</span><span>' + c.sym + '</span></div>' +
+        '</div>';
+    }
+
+    function renderSingleCalledCardPreview(cc) {
+      if (!cc) return "";
+      const s = SUITS.find((item) => item.key === cc.suit) || SUITS[0];
+      const lbl = cc.rank === 14 ? "R" : "D";
+      return renderCardHtml({
+        id: "called_preview_" + s.key + "_" + cc.rank,
+        kind: "suit",
+        suit: s.key,
+        sym: s.sym,
+        labelFr: s.labelFr,
+        red: s.red,
+        rank: cc.rank,
+        lbl,
+        pts: cc.rank === 14 ? 4.5 : 3.5,
+        bout: false
+      });
+    }
+
+    function getSeatLayout() {
+      if (playerCount === 4) {
+        return [
+          { idx: 0, dir: "south", label: "SUD" },
+          { idx: 1, dir: "west", label: "OUEST" },
+          { idx: 2, dir: "north-a", label: "NORD" },
+          { idx: 3, dir: "east", label: "EST" }
+        ];
+      }
+      return [
+        { idx: 0, dir: "south", label: "SUD" },
+        { idx: 1, dir: "west", label: "OUEST" },
+        { idx: 2, dir: "north-a", label: "NORD-OUEST" },
+        { idx: 3, dir: "north-b", label: "NORD-EST" },
+        { idx: 4, dir: "east", label: "EST" }
+      ];
+    }
+
+    function getSeatRoleBadge(pIdx) {
+      if (!state.highest) return "";
+      if (pIdx === state.highest.idx) {
+        return ' <span class="taker-pill">👑 PRENEUR</span>';
+      }
+      if (isPartnerDisplayed() && pIdx === state.partnerIdx) {
+        return ' <span class="partner-pill revealed">🤝 PARTENAIRE RÉVÉLÉ</span>';
+      }
+      return "";
+    }
+
+    function renderCompassTrick() {
+      const board = document.getElementById("compass-board");
+      const curWin = state.trick.length ? findTrickWinner(state.trick) : null;
+      const winIdx = curWin ? curWin.pIdx : -1;
+      const layout = getSeatLayout();
+
+      function renderPlayerSlot(cfg) {
+        const pl = state.players[cfg.idx];
+        const pName = pl ? pl.name : cfg.label;
+        const entry = state.trick.find((t) => t.pIdx === cfg.idx);
+        const isWinner = entry && entry.pIdx === winIdx;
+        const roleBadge = getSeatRoleBadge(cfg.idx);
+        const body = entry
+          ? renderCardHtml(entry.card)
+          : '<div class="seat-empty">—</div>';
+        return '<div class="seat-slot slot-' + cfg.dir + (isWinner ? " winner" : "") + '">' +
+          '<div class="seat-label">' + cfg.label + (isWinner ? " ★ GAGNE" : "") + '</div>' +
+          '<div class="seat-player">' + pName + roleBadge + '</div>' +
+          body +
+          '</div>';
+      }
+
+      const northSlots = layout.filter((s) => s.dir === "north-a" || s.dir === "north-b");
+      const westSlot = layout.find((s) => s.dir === "west");
+      const eastSlot = layout.find((s) => s.dir === "east");
+      const southSlot = layout.find((s) => s.dir === "south");
+
+      const centerStatus = state.trick.length
+        ? (state.resolvingTrick
+            ? "Pli complet — Gagne : " + state.players[winIdx].name
+            : (curWin ? "En tête : " + state.players[winIdx].name : "Pli en cours"))
+        : (state.lastWinner ? "Dernier gagnant : " + state.lastWinner : "En attente des cartes");
+
+      const callLine = (playerCount === 5 && state.calledCard)
+        ? '<div style="margin-top:3px;color:#86efac;font-weight:bold;">Appel : ' + formatCalledCard(state.calledCard) + (isPartnerDisplayed() ? " • 🤝 PARTENAIRE : " + state.players[state.partnerIdx].name + " (révélé)" : " • Carte en jeu") + '</div>'
+        : "";
+
+      const poigneeLine = state.poignee
+        ? '<div style="margin-top:2px;color:#7dd3fc;font-weight:bold;">' + state.poignee.typeName + " (" + state.poignee.playerName + ")</div>"
+        : "";
+
+      board.innerHTML =
+        '<div class="north-pair">' + northSlots.map(renderPlayerSlot).join("") + '</div>' +
+        (westSlot ? renderPlayerSlot(westSlot) : "") +
+        '<div class="slot-center"><div>PLI ' + (state.resolvingTrick ? state.trickNumber + 1 : Math.min(18, state.trickNumber + 1)) + '/18</div><div style="margin-top:3px;font-weight:bold;">' + centerStatus + '</div>' + callLine + poigneeLine + '</div>' +
+        (eastSlot ? renderPlayerSlot(eastSlot) : "") +
+        (southSlot ? renderPlayerSlot(southSlot) : "");
+    }
+
+    function getPlayerRoleLabel(p) {
+      if (!state.highest) return "Enchères en cours";
+      if (p.idx === state.highest.idx) return "👑 Preneur (" + state.highest.name + " ×" + state.highest.mult + ")";
+      if (playerCount === 5 && isPartnerDisplayed() && p.idx === state.partnerIdx) {
+        return "🤝 Partenaire (révélé)";
+      }
+      return "🛡️ Défense";
+    }
+
+    function renderPoigneeShowcase() {
+      const box = document.getElementById("poignee-showcase");
+      if (!box) return;
+      if (!state.poignee || !state.poigneeOpen) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+      }
+
+      const pq = state.poignee;
+      const cardsHtml = Array.isArray(pq.cards) && pq.cards.length
+        ? '<div class="cards">' + pq.cards.map((c) => renderCardHtml(c)).join("") + '</div>'
+        : '<div class="sub">' + pq.trumpCount + ' atouts exposés</div>';
+
+      const excuseNote = pq.hasExcuse
+        ? '<div class="sub" style="color:#e9d5ff;font-weight:bold;">★ Excuse montrée : aucun autre atout derrière dans la main.</div>'
+        : "";
+
+      box.style.display = "flex";
+      box.innerHTML =
+        '<div class="poignee-head">' +
+          '<span>✋ ' + pq.typeName + ' — ' + pq.playerName + ' (+' + pq.bonus + ')</span>' +
+          '<button type="button" id="btn-close-poignee" class="red sm">✖ Fermer la poignée</button>' +
+        '</div>' +
+        cardsHtml +
+        excuseNote;
+
+      const bClose = document.getElementById("btn-close-poignee");
+      if (bClose) bClose.onclick = closePoigneeManually;
+    }
+
+    function buildScoreSheetHtml(sh, isModal = false) {
+      const closeBtnId = isModal ? "modal-close-score" : "sheet-close-score";
+      const nextBtnId = isModal ? "modal-next-deal" : "sheet-next-deal";
+      const nextBtnHtml = state.phase === "ended"
+        ? '<button type="button" id="' + nextBtnId + '" class="gold">⏭️ Donne suivante</button>'
+        : "";
+      const closeScoreBtnHtml = '<button type="button" id="' + closeBtnId + '" class="red">✖ Fermer l\'affichage du score</button>';
+
+      return '<div class="concours-card" style="margin-bottom:0;">' +
+        '<div class="concours-head">' +
+          '<div class="concours-title">🏁 FEUILLE DE SCORE OFFICIELLE FFT — ' + sh.modeLabel + ' (' + (sh.ok ? "CONTRAT RÉUSSI ✅" : "CONTRAT CHUTÉ ❌") + ')</div>' +
+          '<div class="row-btns">' + nextBtnHtml + closeScoreBtnHtml + '</div>' +
+        '</div>' +
+        '<div class="concours-formula">' +
+          '<strong>Preneur :</strong> 👑 ' + sh.takerName + (sh.playerCount === 5 ? ' • <strong>Partenaire :</strong> ' + sh.partnerName : '') +
+          ' • <strong>Contrat :</strong> ' + sh.contractName + ' (×' + sh.mult + ')<br/>' +
+          '<strong>Points :</strong> ' + sh.effectivePts + ' pts retenus (brut ' + sh.rawTakerPts + ') pour <strong>' + sh.need + ' pts requis</strong> avec <strong>' + sh.bouts + ' bout(s)</strong> → Écart : <strong>' + sh.diff + ' pt(s)</strong><br/>' +
+          '<strong>Calcul FFT :</strong> (25 + ' + sh.diff + ') × ' + sh.mult + ' = <strong>' + sh.baseContract + '</strong>' +
+          ' • Petit au bout : <strong>' + sh.petitAuBoutLabel + '</strong>' +
+          ' • Poignée : <strong>' + sh.poigneeLabel + '</strong>' +
+          ' • Chelem : <strong>' + sh.chelemLabel + '</strong>' +
+          ' → <strong>Part de base : ' + fmtSigned(sh.signedBase) + '</strong>' +
+        '</div>' +
+        '<table><thead><tr><th>Joueur</th><th>Camp</th><th>Coef.</th><th>Score de la Partie</th><th>Cumul</th></tr></thead><tbody>' +
+        sh.rows.map((r) =>
+          '<tr>' +
+            '<td><strong>' + r.name + '</strong></td>' +
+            '<td>' + r.camp + '</td>' +
+            '<td>' + r.coeff + '</td>' +
+            '<td class="' + scoreClass(r.delta) + '">' + fmtSigned(r.delta) + '</td>' +
+            '<td class="' + scoreClass(r.cumul) + '">' + fmtSigned(r.cumul) + '</td>' +
+          '</tr>'
+        ).join("") +
+        '</tbody></table>' +
+      '</div>';
+    }
+
+    function renderConcoursScoreSheet() {
+      const box = document.getElementById("concours-sheet-box");
+      const backdrop = document.getElementById("center-score-backdrop");
+      const modal = document.getElementById("center-score-modal");
+      const sh = state.lastScoreSheet;
+
+      if (!sh || !state.scoreSheetOpen) {
+        box.innerHTML = "";
+        if (backdrop) backdrop.style.display = "none";
+        if (modal) {
+          modal.style.display = "none";
+          modal.innerHTML = "";
+        }
+        return;
+      }
+
+      box.innerHTML = buildScoreSheetHtml(sh, false);
+      if (backdrop && modal && activeTab === "table") {
+        backdrop.style.display = "block";
+        modal.style.display = "block";
+        modal.innerHTML = buildScoreSheetHtml(sh, true);
+      } else if (backdrop && modal) {
+        backdrop.style.display = "none";
+        modal.style.display = "none";
+        modal.innerHTML = "";
+      }
+
+      const bNext = document.getElementById("sheet-next-deal");
+      const bCloseScore = document.getElementById("sheet-close-score");
+      const mNext = document.getElementById("modal-next-deal");
+      const mCloseScore = document.getElementById("modal-close-score");
+      if (bNext) bNext.onclick = () => startNewDeal(true);
+      if (bCloseScore) bCloseScore.onclick = closeScoreSheetManually;
+      if (mNext) mNext.onclick = () => startNewDeal(true);
+      if (mCloseScore) mCloseScore.onclick = closeScoreSheetManually;
+    }
+
+    function renderTableScores() {
+      const box = document.getElementById("table-scores-box");
+      const title = document.getElementById("table-scores-title");
+      const modeLbl = mode === "normal" ? "Mode Partie Normale" : "Mode Tournoi (Manche " + tournoi.manche + "/3 • " + tournoi.done + "/24)";
+      const distLbl = playerCount === 5 ? "Répartition 5J : Preneur ×2 / Partenaire ×1 / Défense -1 (ou ×4 si pris seul)" : "Répartition 4J : Preneur ×3 / Défense -1";
+      title.textContent = "📊 Tableau des Scores & Cumul FFT — " + playerCount + " Joueurs • " + modeLbl + " • " + distLbl;
+
+      box.innerHTML =
+        "<table><thead><tr><th>Joueur</th><th>Camp / Rôle</th><th>Dernière Donne</th><th>Cumul Points (" + (mode === "normal" ? "Normal" : "Tournoi") + ")</th><th>Niveau</th></tr></thead><tbody>" +
+        state.players.map((p) => {
+          const d = state.lastDeltas[p.name] || 0;
+          const cum = getCumulScore(p.name);
+          const lvl = getLevelForName(p.name);
+          return "<tr>" +
+            "<td><strong>" + p.name + "</strong></td>" +
+            "<td>" + getPlayerRoleLabel(p) + "</td>" +
+            "<td class='" + scoreClass(d) + "'>" + fmtSigned(d) + "</td>" +
+            "<td class='" + scoreClass(cum) + "'>" + fmtSigned(cum) + "</td>" +
+            "<td>Niv. " + lvl + "/1000</td>" +
+            "</tr>";
+        }).join("") +
+        "</tbody></table>";
+    }
+
+    function fitHandRowToViewport() {
+      const handEl = document.getElementById("hand-cards");
+      if (!handEl) return;
+      const cards = Array.from(handEl.querySelectorAll(".card"));
+      if (!cards.length) return;
+
+      cards.forEach((c) => {
+        c.style.width = "";
+        c.style.height = "";
+        c.style.marginLeft = "";
+      });
+
+      if (cards.length === 1) {
+        cards[0].style.marginLeft = "0px";
+        return;
+      }
+
+      const avail = Math.max(240, handEl.clientWidth - 4);
+      const baseW = cards[0].getBoundingClientRect().width || Math.round(104 * cardScale);
+      const baseH = cards[0].getBoundingClientRect().height || Math.round(140 * cardScale);
+      const ratio = baseH / Math.max(1, baseW);
+
+      let cardW = baseW;
+      let overlap = Math.min(-8, Math.max(-36, -Math.round(cardW * 0.14)));
+
+      const minStep = Math.max(24, Math.round(cardW * 0.32));
+      const maxSpanWithBaseW = cardW + (cards.length - 1) * minStep;
+
+      if (maxSpanWithBaseW > avail) {
+        const fittedStep = Math.max(22, (avail - cardW) / (cards.length - 1));
+        overlap = Math.min(0, Math.round(fittedStep - cardW));
+        if (cardW + (cards.length - 1) * (cardW + overlap) > avail) {
+          const scale = Math.max(0.62, avail / (cardW + (cards.length - 1) * (cardW + overlap)));
+          cardW = Math.max(54, Math.floor(cardW * scale));
+          const scaledStep = Math.max(22, (avail - cardW) / (cards.length - 1));
+          overlap = Math.min(0, Math.round(scaledStep - cardW));
+        }
+      }
+
+      const cardH = Math.round(cardW * ratio);
+      cards.forEach((c, idx) => {
+        c.style.width = cardW + "px";
+        c.style.height = cardH + "px";
+        c.style.marginLeft = idx === 0 ? "0px" : overlap + "px";
+      });
+    }
+
+    function renderAll() {
+      applyCardScaleCss();
+      const appRoot = document.getElementById("app-root");
+      if (appRoot) {
+        appRoot.className = playerCount === 4 ? "app players-4" : "app";
+      }
+
+      const lvl = getLevelForName("Fredolo");
+      const rankName = getRankTitle(lvl);
+
+      document.getElementById("section-table").style.display = activeTab === "table" ? "flex" : "none";
+      document.getElementById("section-classement").style.display = activeTab === "classement" ? "flex" : "none";
+      document.getElementById("tab-table").className = activeTab === "table" ? "gold" : "";
+      document.getElementById("tab-classement").className = activeTab === "classement" ? "gold" : "";
+
+      const autoBtn = document.getElementById("btn-auto-fft");
+      autoBtn.className = autoPlayFft ? "green" : "blue";
+      autoBtn.textContent = autoPlayFft ? "🤖 Auto FFT : ON" : "🤖 Auto FFT : OFF";
+
+      document.getElementById("btn-speed-slow").className = botSpeed === "slow" ? "gold" : "";
+      document.getElementById("btn-speed-normal").className = botSpeed === "normal" ? "gold" : "";
+      document.getElementById("btn-speed-fast").className = botSpeed === "fast" ? "gold" : "";
+
+      document.getElementById("btn-4p").className = playerCount === 4 ? "gold" : "";
+      document.getElementById("btn-5p").className = playerCount === 5 ? "gold" : "";
+      document.getElementById("btn-normal").className = mode === "normal" ? "green" : "blue";
+      document.getElementById("btn-tournoi").className = mode === "tournoi" ? "gold" : "";
+      document.getElementById("btn-voice").className = voiceEnabled ? "green" : "";
+      document.getElementById("btn-voice").textContent = voiceEnabled ? "🗣️ Voix ON" : "🔇 Voix OFF";
+
+      document.getElementById("status-line").textContent =
+        (mode === "normal" ? "Partie Normale (Hors Tournoi #" + (normalGames + 1) + ")" : "Tournoi — Manche " + tournoi.manche + "/3 • Partie " + tournoi.partie + "/8 (" + tournoi.done + "/24)") +
+        " • " + playerCount + " joueurs • Cartes " + Math.round(cardScale * 100) + "% • " + (autoPlayFft ? "Auto FFT ON" : "Manuel") + " • Vitesse : " + getSpeedCfg().label;
+
+      const saveEl = document.getElementById("save-line");
+      if (saveEl && lastSaveStamp) {
+        saveEl.textContent = "💾 Sauvegarde auto FFT (" + lastSaveStamp + ")";
+      }
+
+      const callBanner = document.getElementById("called-card-banner");
+      if (state.highest) {
+        const taker = state.players[state.highest.idx];
+        const takerTxt = "👑 Preneur : " + (taker ? taker.name : "") + " (" + state.highest.name + " ×" + state.highest.mult + ")";
+        if (playerCount === 5 && state.calledCard) {
+          const partnerTxt = isPartnerDisplayed()
+            ? " • 🤝 PARTENAIRE RÉVÉLÉ : " + state.players[state.partnerIdx].name
+            : " • Carte appelée non encore tombée";
+          callBanner.style.display = "inline-block";
+          callBanner.textContent = takerTxt + " • Carte appelée : " + formatCalledCard(state.calledCard) + partnerTxt;
+        } else {
+          callBanner.style.display = "inline-block";
+          callBanner.textContent = takerTxt;
+        }
+      } else {
+        callBanner.style.display = "none";
+        callBanner.textContent = "";
+      }
+
+      document.getElementById("players-grid").innerHTML = state.players.map((p) => {
+        const pLvl = getLevelForName(p.name);
+        const pRank = getRankTitle(pLvl);
+        const tot = getCumulScore(p.name);
+        const isTurn = !state.resolvingTrick && (state.phase === "bidding" || state.phase === "calling" || state.phase === "playing" || state.phase === "ecart") && state.turn === p.idx;
+        const isTaker = Boolean(state.highest && state.highest.idx === p.idx);
+        const isPartner = isPartnerDisplayed() && state.partnerIdx === p.idx;
+        const partnerBadge = isPartner
+          ? '<span class="partner-pill revealed">🤝 PARTENAIRE RÉVÉLÉ</span>'
+          : "";
+        const pPoignee = state.poignee && state.poignee.playerIdx === p.idx
+          ? '<div class="poignee-pill">' + state.poignee.typeName + " (" + state.poignee.trumpCount + " atouts)</div>"
+          : "";
+        return '<div class="pbox' + (isTurn ? " active" : "") + (isTaker ? " taker-box" : "") + (isPartner ? " partner-box" : "") + '">' +
+          '<div class="pname">' + p.name + (p.human ? " ★" : "") + (isTaker ? '<span class="taker-pill">👑 PRENEUR</span>' : "") + partnerBadge + '</div>' +
+          '<div class="prole">' + p.role + '</div>' +
+          '<div class="prank">Niv. ' + pLvl + '/1000 • ' + pRank + '</div>' +
+          '<div class="pmeta">Cartes : ' + p.hand.length + ' • Cumul : ' + fmtSigned(tot) + '</div>' +
+          '<div class="pbid">' + (p.bidText || (state.phase === "bidding" ? "En attente..." : "")) + '</div>' +
+          pPoignee +
+          '</div>';
+      }).join("");
+
+      renderPoigneeShowcase();
+
+      const flashBox = document.getElementById("flash-call-container");
+      if (state.showCalledFlash && state.calledCard) {
+        flashBox.style.display = "block";
+        flashBox.innerHTML = '<div class="flash-call-box">' +
+          '<div class="flash-call-title">Carte appelée : ' + formatCalledCard(state.calledCard) + '</div>' +
+          renderSingleCalledCardPreview(state.calledCard) +
+          '</div>';
+      } else {
+        flashBox.style.display = "none";
+        flashBox.innerHTML = "";
+      }
+
+      const chienEl = document.getElementById("chien-cards");
+      const chienInfo = document.getElementById("chien-info");
+      const closeChienBtn = document.getElementById("btn-close-chien");
+      if (state.showChienNow && state.chienAll.length) {
+        const taker = state.highest ? state.players[state.highest.idx] : null;
+        chienEl.innerHTML = state.chienAll.map((c) => renderCardHtml(c)).join("");
+        chienInfo.textContent = "Chien dévoilé pour " + (taker ? taker.name : "le preneur") + " — fermeture uniquement au clic.";
+        closeChienBtn.style.display = "inline-block";
+      } else {
+        const len = state.chienAll.length || (playerCount === 5 ? 3 : 6);
+        chienEl.innerHTML = Array.from({ length: len }).map(() => renderCardHtml(null)).join("");
+        chienInfo.textContent = state.ecart.length ? "Écart constitué : " + state.ecart.length + " cartes." : "Chien en attente.";
+        closeChienBtn.style.display = "none";
+      }
+
+      const calledCorner = document.getElementById("called-corner-container");
+      if (shouldShowCalledCardCorner()) {
+        calledCorner.style.display = "flex";
+        calledCorner.innerHTML =
+          '<div class="called-corner-lbl">Appelée : ' + formatCalledCard(state.calledCard) + '</div>' +
+          renderSingleCalledCardPreview(state.calledCard);
+      } else {
+        calledCorner.style.display = "none";
+        calledCorner.innerHTML = "";
+      }
+
+      document.getElementById("trick-count").textContent = state.trickNumber + "/18";
+      renderCompassTrick();
+
+      document.getElementById("last-title").textContent = state.lastWinner ? "DERNIER PLI (" + state.lastWinner + ")" : "DERNIER PLI";
+      document.getElementById("last-cards").innerHTML = state.lastTrick.map((e) => {
+        const isWin = e.pIdx === state.lastWinnerIdx;
+        return '<div class="mini-play' + (isWin ? " winner" : "") + '">' +
+          '<div class="mini-name">' + e.playerName + (isWin ? " ★" : "") + '</div>' +
+          renderCardHtml(e.card) +
+          '</div>';
+      }).join("");
+
+      const actTitle = document.getElementById("action-title");
+      const actBtns = document.getElementById("action-buttons");
+      const human = state.players[0];
+      actBtns.innerHTML = "";
+
+      if (mode === "tournoi" && tournoi.finished) {
+        actTitle.textContent = "🏆 Tournoi terminé (24/24 parties)";
+        actBtns.innerHTML = '<button type="button" id="act-new-t" class="gold">Nouveau Tournoi (3×8)</button><button type="button" id="act-norm" class="blue">♠ Partie Normale</button><button type="button" id="act-close" class="red">❌ Fermer l\'onglet</button>';
+        const nT = document.getElementById("act-new-t");
+        const nNorm = document.getElementById("act-norm");
+        const nClose = document.getElementById("act-close");
+        if (nT) nT.onclick = () => document.getElementById("btn-new-tournoi").click();
+        if (nNorm) nNorm.onclick = () => document.getElementById("btn-normal").click();
+        if (nClose) nClose.onclick = closeTabManually;
+      } else if (state.phase === "chien") {
+        actTitle.textContent = "Chien dévoilé — cliquez sur « Fermer le chien maintenant » pour passer à l'écart :";
+        const bClose = document.createElement("button");
+        bClose.type = "button";
+        bClose.className = "red";
+        bClose.textContent = "Fermer le chien maintenant";
+        bClose.onclick = closeChien;
+        actBtns.appendChild(bClose);
+      } else if (autoPlayFft) {
+        actTitle.textContent = "🤖 Auto FFT actif — L'IA joue la partie de Fredolo (" + playerCount + " joueurs)";
+      } else if (state.phase === "bidding" && state.turn === 0 && human && !human.passed && !human.bidText) {
+        actTitle.textContent = "À vous d'enchérir (Fredolo) :";
+        const curMult = state.highest ? state.highest.mult : 0;
+        CONTRACTS.forEach((c) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "gold";
+          b.disabled = c.mult <= curMult;
+          b.textContent = c.name + " (×" + c.mult + ")";
+          b.onclick = () => {
+            applyBid(0, c);
+            if (biddingDone()) { renderAll(); finishBidding(dealToken); }
+            else { state.turn = nextBidderIdx(); renderAll(); scheduleBotStep(dealToken); }
+          };
+          actBtns.appendChild(b);
+        });
+        const passBtn = document.createElement("button");
+        passBtn.type = "button";
+        passBtn.textContent = "Passe";
+        passBtn.onclick = () => {
+          applyBid(0, null);
+          if (biddingDone()) { renderAll(); finishBidding(dealToken); }
+          else { state.turn = nextBidderIdx(); renderAll(); scheduleBotStep(dealToken); }
+        };
+        actBtns.appendChild(passBtn);
+
+        const chelemBtn = document.createElement("button");
+        chelemBtn.type = "button";
+        chelemBtn.className = state.chelem ? "green" : "";
+        chelemBtn.textContent = state.chelem ? "✓ Chelem Annoncé" : "Annoncer Chelem";
+        chelemBtn.onclick = () => { state.chelem = !state.chelem; renderAll(); };
+        actBtns.appendChild(chelemBtn);
+      } else if (state.phase === "calling" && state.turn === 0 && human) {
+        const fourKings = hasAllFourKings(human.hand);
+        const callRank = fourKings ? 13 : 14;
+        const callTitle = fourKings ? "une Dame" : "un Roi";
+        actTitle.textContent = fourKings
+          ? "Vous avez les 4 Rois ! Choisissez " + callTitle + " à appeler (5 joueurs) :"
+          : "Choisissez " + callTitle + " à appeler (5 joueurs) :";
+        SUITS.forEach((s) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "gold";
+          const shortLbl = callRank === 14 ? "R" : "D";
+          b.textContent = (fourKings ? "Dame" : "Roi") + " de " + s.labelFr + " (" + shortLbl + s.sym + ")";
+          b.onclick = () => setCalledCardAndProceed(buildCalledCardObj(callRank, s.key));
+          actBtns.appendChild(b);
+        });
+      } else if (state.showCalledFlash && state.calledCard) {
+        actTitle.textContent = "Annonce de " + formatCalledCard(state.calledCard) + " — préparation du chien...";
+      } else if (state.phase === "ecart" && state.turn === 0) {
+        const need = playerCount === 5 ? 3 : 6;
+        actTitle.textContent = "Écart : sélectionnez " + need + " cartes (" + state.pickedEcart.length + "/" + need + ")";
+        const okBtn = document.createElement("button");
+        okBtn.type = "button";
+        okBtn.className = "green";
+        okBtn.textContent = "Valider l'écart";
+        okBtn.disabled = state.pickedEcart.length !== need;
+        okBtn.onclick = confirmHumanEcart;
+        actBtns.appendChild(okBtn);
+      } else if (state.resolvingTrick) {
+        actTitle.textContent = "Observation du pli complet (" + state.players[findTrickWinner(state.trick).pIdx].name + " gagne) — pli suivant dans un instant...";
+      } else if (state.phase === "playing" && state.turn === 0) {
+        const forbiddenLead = human && isCalledSuitLeadForbidden(human);
+        actTitle.textContent = forbiddenLead
+          ? "À votre tour (Fredolo) — 1er pli : entame interdite en " + state.calledCard.labelFr + " (vous n'avez pas la carte appelée)"
+          : "À votre tour de jouer une carte (Fredolo)";
+        if (!state.poignee && !state.humanPoigneeDeclined && state.trickNumber === 0 && state.trick.length === 0 && human) {
+          const poignees = getAvailablePoignees(human.hand);
+          if (poignees.length) {
+            poignees.forEach((pq) => {
+              const pBtn = document.createElement("button");
+              pBtn.type = "button";
+              pBtn.className = "blue";
+              pBtn.textContent = "Montrer la poignée : " + pq.typeName + " (" + pq.trumpCount + " atouts • +" + pq.bonus + ")";
+              pBtn.onclick = () => announcePoignee(0, pq);
+              actBtns.appendChild(pBtn);
+            });
+            const skipBtn = document.createElement("button");
+            skipBtn.type = "button";
+            skipBtn.textContent = "Ne pas montrer";
+            skipBtn.onclick = () => {
+              state.humanPoigneeDeclined = true;
+              logMsg("Fredolo choisit de ne pas montrer sa poignée.");
+              renderAll();
+            };
+            actBtns.appendChild(skipBtn);
+          }
+        }
+      } else if (state.phase === "ended") {
+        actTitle.textContent = "Donne terminée — consultez la feuille de score (fermeture manuelle)";
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "gold";
+        nextBtn.textContent = "⏭️ Donne suivante";
+        nextBtn.onclick = () => startNewDeal(true);
+        actBtns.appendChild(nextBtn);
+
+        if (state.scoreSheetOpen && state.lastScoreSheet) {
+          const hideScoreBtn = document.createElement("button");
+          hideScoreBtn.type = "button";
+          hideScoreBtn.className = "red";
+          hideScoreBtn.textContent = "✖ Fermer l'affichage du score";
+          hideScoreBtn.onclick = closeScoreSheetManually;
+          actBtns.appendChild(hideScoreBtn);
+        }
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "red";
+        closeBtn.textContent = "❌ Fermer l'onglet";
+        closeBtn.onclick = closeTabManually;
+        actBtns.appendChild(closeBtn);
+      } else {
+        const curP = state.players[state.turn];
+        actTitle.textContent = curP ? "Tour de " + curP.name + "..." : "En cours...";
+      }
+
+      const handEl = document.getElementById("hand-cards");
+      if (human) {
+        const canHumanPlayNow = !autoPlayFft && !state.resolvingTrick && !state.showCalledFlash && state.phase === "playing" && state.turn === 0;
+        const legalIds = new Set(canHumanPlayNow ? getLegalCards(human).map((c) => c.id) : []);
+        handEl.innerHTML = human.hand.map((c) => {
+          if (!autoPlayFft && state.phase === "ecart" && state.turn === 0) {
+            const picked = state.pickedEcart.includes(c.id);
+            return renderCardHtml(c, (canDiscard(c) ? "can-play " : "") + (picked ? "picked" : ""));
+          }
+          return renderCardHtml(c, legalIds.has(c.id) ? "can-play" : "");
+        }).join("");
+
+        handEl.querySelectorAll("[data-card-id]").forEach((el) => {
+          const cid = el.getAttribute("data-card-id");
+          if (!autoPlayFft && state.phase === "ecart" && state.turn === 0) {
+            el.onclick = () => togglePickEcart(cid);
+          } else if (canHumanPlayNow && legalIds.has(cid)) {
+            el.onclick = () => playCard(0, cid);
+          }
+        });
+        fitHandRowToViewport();
+      }
+
+      renderConcoursScoreSheet();
+      renderTableScores();
+
+      document.getElementById("fredolo-rank").textContent =
+        "FREDOLO (Créateur et Administrateur) • Niveau " + lvl + "/" + MAX_LEVEL + " • " + rankName + " • " + (xpByName.Fredolo || 0) + " XP";
+      document.getElementById("result-box").textContent = state.summary;
+      document.getElementById("log-feedback").textContent = state.logFeedback || "";
+      document.getElementById("log-box").innerHTML = state.logs.map((l) => "<div>• " + l + "</div>").join("");
+
+      const sorted = ALL_NAMES.slice().map((name) => {
+        const m = tournoi.scores[name] || [0, 0, 0];
+        const total = m[0] + m[1] + m[2];
+        return { name, m1: m[0], m2: m[1], m3: m[2], total, norm: normalScores[name] || 0, lvl: getLevelForName(name) };
+      }).sort((a, b) => b.total - a.total);
+
+      const honors = ["Grand Maître Souverain du Tarot", "Seigneur Stratège des Atouts", "Chevalier Gardien des Bouts"];
+      const medals = ["🥇", "🥈", "🥉"];
+      const rewardBanner = document.getElementById("tournoi-reward-banner");
+      if (tournoi.finished && tournoi.rewardText) {
+        rewardBanner.style.display = "block";
+        rewardBanner.textContent = tournoi.rewardText;
+      } else {
+        rewardBanner.style.display = "none";
+        rewardBanner.textContent = "";
+      }
+
+      document.getElementById("tournoi-progress").textContent =
+        "Manche " + tournoi.manche + "/3 • Partie " + tournoi.partie + "/8 (" + tournoi.done + "/24 parties) • Parties Normales jouées : " + normalGames;
+
+      document.getElementById("podium-box").innerHTML = sorted.slice(0, 3).map((row, i) => {
+        const isChamp = tournoi.finished && i === 0;
+        const rewardBadge = isChamp
+          ? '<div style="margin-top:6px;color:#4ade80;font-weight:bold;">🎁 Récompense : Trophée d\'Or FFT +500 XP</div>'
+          : "";
+        return '<div class="pod-card' + (isChamp ? " champ" : "") + '"><div><strong>' + medals[i] + " #" + (i + 1) + " " + row.name + '</strong></div><div class="sub">' + honors[i] + ' • Niv. ' + row.lvl + '/1000</div><div class="prank">Tournoi : ' + fmtSigned(row.total) + ' pts</div>' + rewardBadge + '</div>';
+      }).join("");
+
+      document.getElementById("standings-box").innerHTML =
+        "<table><thead><tr><th>#</th><th>Joueur</th><th>Niveau</th><th>Manche 1</th><th>Manche 2</th><th>Manche 3</th><th>Cumul Tournoi</th><th>Cumul Normales</th></tr></thead><tbody>" +
+        sorted.map((r, i) =>
+          "<tr><td>#" + (i + 1) + "</td><td><strong>" + r.name + "</strong></td><td>" + r.lvl + "/1000</td><td>" + fmtSigned(r.m1) + "</td><td>" + fmtSigned(r.m2) + "</td><td>" + fmtSigned(r.m3) + "</td><td><strong>" + fmtSigned(r.total) + "</strong></td><td>" + fmtSigned(r.norm) + "</td></tr>"
+        ).join("") +
+        "</tbody></table>";
+    }
+
+    function initApp() {
+      loadSavedData();
+
+      document.getElementById("btn-auto-fft").onclick = toggleAutoFft;
+      document.getElementById("btn-voice").onclick = () => {
+        voiceEnabled = !voiceEnabled;
+        if (voiceEnabled) speakContract("Voix des contrats activée.");
+        persistAllData("Voix");
+        renderAll();
+      };
+      document.getElementById("btn-card-smaller").onclick = () => changeCardScale(-CARD_SCALE_STEP);
+      document.getElementById("btn-card-larger").onclick = () => changeCardScale(CARD_SCALE_STEP);
+      document.getElementById("btn-card-reset").onclick = resetCardScaleTo100;
+      document.getElementById("btn-speed-slow").onclick = () => setBotSpeed("slow");
+      document.getElementById("btn-speed-normal").onclick = () => setBotSpeed("normal");
+      document.getElementById("btn-speed-fast").onclick = () => setBotSpeed("fast");
+      document.getElementById("btn-4p").onclick = () => { playerCount = 4; persistAllData("4 Joueurs"); startNewDeal(true); };
+      document.getElementById("btn-5p").onclick = () => { playerCount = 5; persistAllData("5 Joueurs"); startNewDeal(true); };
+      document.getElementById("btn-next-deal").onclick = () => { activeTab = "table"; startNewDeal(true); };
+      document.getElementById("btn-normal").onclick = () => { mode = "normal"; activeTab = "table"; persistAllData("Partie Normale"); startNewDeal(true); };
+      document.getElementById("btn-tournoi").onclick = () => { mode = "tournoi"; activeTab = "table"; persistAllData("Mode Tournoi"); startNewDeal(true); };
+      document.getElementById("btn-new-tournoi").onclick = () => {
+        mode = "tournoi";
+        tournoi = { manche: 1, partie: 1, done: 0, finished: false, champion: "", rewardText: "", scores: { Fredolo: [0,0,0], Didier: [0,0,0], Patrice: [0,0,0], Thierry: [0,0,0], Jonathan: [0,0,0] } };
+        activeTab = "table";
+        persistAllData("Nouveau Tournoi");
+        startNewDeal(true);
+      };
+      document.getElementById("btn-export-json").onclick = exportSaveToJson;
+      const importInput = document.getElementById("import-json-input");
+      document.getElementById("btn-import-json").onclick = () => {
+        if (importInput) {
+          importInput.value = "";
+          importInput.click();
+        }
+      };
+      if (importInput) {
+        importInput.onchange = (e) => {
+          const f = e.target && e.target.files && e.target.files[0];
+          if (f) importSaveFromJsonFile(f);
+        };
+      }
+      document.getElementById("btn-reset").onclick = () => {
+        xpByName = { Fredolo: 0, Didier: 0, Patrice: 0, Thierry: 0, Jonathan: 0 };
+        normalGames = 0;
+        normalScores = { Fredolo: 0, Didier: 0, Patrice: 0, Thierry: 0, Jonathan: 0 };
+        tournoi = { manche: 1, partie: 1, done: 0, finished: false, champion: "", rewardText: "", scores: { Fredolo: [0,0,0], Didier: [0,0,0], Patrice: [0,0,0], Thierry: [0,0,0], Jonathan: [0,0,0] } };
+        state.lastScoreSheet = null;
+        state.scoreSheetOpen = false;
+        persistAllData("Reset 0/1000");
+        startNewDeal(true);
+      };
+      document.getElementById("btn-close-tab").onclick = closeTabManually;
+      document.getElementById("tab-table").onclick = () => { activeTab = "table"; persistAllData("Onglet Table"); renderAll(); };
+      document.getElementById("tab-classement").onclick = () => { activeTab = "classement"; persistAllData("Onglet Classement"); renderAll(); };
+      document.getElementById("btn-close-chien").onclick = closeChien;
+      document.getElementById("btn-copy-log").onclick = copyHistoryToClipboard;
+      document.getElementById("btn-clear-log").onclick = clearHistoryOnly;
+
+      window.addEventListener("resize", fitHandRowToViewport);
+      window.addEventListener("beforeunload", () => {
+        persistAllData("Quitter");
+      });
+
+      startNewDeal(false);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
